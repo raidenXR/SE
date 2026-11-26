@@ -420,6 +420,7 @@ module GLTF =
         // let _vertices = ResizeArray<float32>(10000)
         // let _indices = ResizeArray<uint32>(20000)
 
+        /// transforms the positions from of the Mesh vertices
         let tranform (transform:Matrix4x4) (mesh:Spatial.Mesh) = 
             let vertices = cast<float32> mesh.vertices.Ptr
             let L = 10
@@ -442,11 +443,13 @@ module GLTF =
                 is_disposed <- true
                     
 
+        /// reads the slice of a buffer from the .gltf based on the accessors
         member this.AsSpan<'T>(byteOffset:int, count:int) =
             let ptr = cast<byte> (handle.ToPointer())
             let a = ptr ++ byteOffset
             Span<'T>(~~a, count)
 
+        /// releases unmanaged resources of the buffers
         member this.Dispose() =
             if not is_disposed then
                 Marshal.FreeHGlobal(handle)
@@ -458,6 +461,7 @@ module GLTF =
 
         member this.Tmax with get() = dt
 
+        /// returns the mesh at i-index of the scene root node
         /// still allocates ResizeArray s  due to not knowing the size beforehand
         member this.ReadMesh(idx:int) =
             // _vertices.Clear()
@@ -508,6 +512,7 @@ module GLTF =
             new Spatial.Mesh(NativeArray.ofSeq _vertices, NativeArray.ofSeq _indices, 10)
         
 
+        /// gets all the Meshes form the scene in the .gltf
         member this.ReadMeshes() = [|
             for node in (Array.skip 1 root.nodes) do
                 let m = match node.matrix with
@@ -538,6 +543,7 @@ module GLTF =
                 tranform ((t*r*s)*m) (this.ReadMesh(node.mesh))
             |]
     
+        /// gets all the Meshes in Parallel form the scene in the .gltf
         member this.ReadMeshesParallel() = 
             root.nodes
             |> Array.skip 1

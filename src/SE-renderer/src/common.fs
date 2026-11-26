@@ -147,26 +147,32 @@ type Shader(vertex_path:string, fragment_path:string) =
 module Shaders =
     let shaders_map = new System.Collections.Generic.Dictionary<string,Shader>()
 
+    /// loads a collection vertex and fragments shaders shaders
+    /// OpenGL context must be active
     let load (shaders:list<string*string*string>) =
         for (tag,vs,fs) in shaders do
             shaders_map.Add(tag, new Shader(vs,fs))
 
+    /// releases all active shaders resources
     let unload () =
         for pair in shaders_map do
             pair.Value.Dispose()
         shaders_map.Clear()            
 
+    /// loads a pair of vertex and fragment shader
     let init (tag:string, vs_path:string, fs_path:string) =
         let shader = new Shader(vs_path, fs_path)
         shaders_map.Add(tag, shader)
         shader
 
+    /// frees resources of a shaders
     let deinit (tag:string) =
         let mutable shader: Shader = null
         match shaders_map.TryGetValue(tag, &shader) with
         | true  -> shader.Dispose()
         | false -> ()
 
+    /// returns a shader from its key
     let get (tag:string) =
         shaders_map[tag]
     
@@ -192,7 +198,7 @@ type Texture =
 module VertexBuffer =
     open SE.Spatial
 
-    // creates VertexBuffers for dynamic draws
+    /// creates VertexBuffers for dynamic draws
     let create vt (mesh:Mesh) =
         match vt with
         | VT1 ->
@@ -227,6 +233,7 @@ module VertexBuffer =
             GL.VertexAttribPointer(1, (GLTF.size "VEC4"), VertexAttribPointerType.Float, false, mesh.Stride, 3*sizeof<float32>)
             VB2(vao,vbo)
 
+    /// updates the state of VertexBuffer at the GPU
     let update vb (mesh:Mesh) =
         // match vb with
         // | VB1 (vao,vbo,ebo) ->
@@ -246,6 +253,7 @@ module VertexBuffer =
             GL.BindBuffer(BufferTarget.ArrayBuffer, 0)
 
 
+    /// draw call for a bound vertex buffer
     let draw vb (mesh:Mesh) =
         match vb with
         | VB1 (vao,vbo,ebo) ->
@@ -257,6 +265,7 @@ module VertexBuffer =
             GL.DrawArrays(PrimitiveType.Points, 0, mesh.vertices.Length) 
 
 
+    /// updates a slice of a bound vertex buffer
     let update_sliced vb count (mesh:Mesh) =
         match vb with
         | VB1 (vao,vbo,ebo) ->
@@ -269,6 +278,7 @@ module VertexBuffer =
             GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, mesh.Stride * count, mesh.vertices.ToInt())
             GL.BindBuffer(BufferTarget.ArrayBuffer, 0)
 
+    /// draw call for a slice of a bound vertex buffer
     let draw_sliced vb count (mesh:Mesh) =
         match vb with
         | VB1 (vao,vbo,ebo) ->
@@ -279,6 +289,7 @@ module VertexBuffer =
             GL.BindVertexArray(vao)
             GL.DrawArrays(PrimitiveType.Points, 0, count)         
 
+    /// free resources of buffers
     let delete vb =
         match vb with
         | VB1 (vao,vbo,ebo) ->
@@ -304,6 +315,7 @@ module Texture =
     )
 
 
+    /// creates a new texture for OpenGL rendering, from a SKBitmap
     /// x,y, w,h are OpenGL coordinates [-1,1]
     let create (bmp:SKBitmap) x y w h =
         let vertices = [|
@@ -347,6 +359,7 @@ module Texture =
         TXT1(vao, vbo, texture)
 
 
+    /// renders a string as a SKTexture to OpenGl - OpenTK
     let string (str:string) X Y =
         let transform = System.Numerics.Matrix3x2.CreateTranslation(-0.9f, -0.9f) * System.Numerics.Matrix3x2.CreateScale(0.9f, 0.9f)
         let pos = System.Numerics.Vector2.Transform(System.Numerics.Vector2.One, transform)
@@ -358,6 +371,7 @@ module Texture =
         create bitmap X Y w h
 
 
+    /// draw call for the texture
     let draw (TXT1 (vao,vbo,texture)) (txt_shader:Shader) =
         txt_shader.Use()
 
@@ -369,11 +383,13 @@ module Texture =
         GL.DrawArrays(PrimitiveType.Triangles, 0, 6)
 
 
+    /// frees resources for the alocated texture
     let delete (TXT1(vao,vbo,txt)) = 
         GL.DeleteVertexArray(vao)
         GL.DeleteBuffer(vbo)
         GL.DeleteTexture(txt)
 
+    /// updates an existing texture, with a new string value
     let update (TXT1(vao,vbo,txt)) (str:string) =
         let w = imageinfo.Width
         let h = imageinfo.Height
@@ -418,6 +434,7 @@ type SKBitmapFrame(bmp:SKBitmap, pixels:narray<byte>) =
 module VideoCapture =
     let private _frames = lazy (new ResizeArray<IVideoFrame>(1000))
     
+    /// captures the current frame of the Window and stores it as a bitmap
     let capture_frame (frames:ResizeArray<IVideoFrame>) (wnd:SE_Window) =
         let size = wnd.FramebufferSize
         let w = size.X
@@ -439,6 +456,8 @@ module VideoCapture =
         frames.Add(frame :> IVideoFrame)
 
 
+    /// exports the captured frames - bitmaps either in .mp4 or .gif with FFmpeg.
+    /// Currently these are the only supported formats.
     let create_video_from_frames (ext:string) (frames:seq<IVideoFrame>) (wnd:SE_Window) =
         if (Seq.length frames) > 0 then        
             match ext with
@@ -502,7 +521,9 @@ module VideoCapture =
 
             | _ -> printfn "must use appropriate extension, .mp4 or .gif"
 
-        
+
+    /// captures the current frame of the Window. This function must be called from the same thread
+    /// the OpenGL is initialized. It is not thread safe.
     let frame (wnd:SE_Window) =
         let frames = _frames.Force()
         let size = wnd.FramebufferSize
@@ -525,6 +546,8 @@ module VideoCapture =
         frames.Add(frame :> IVideoFrame)
 
 
+    /// exports the captured frames - bitmaps either in .mp4 or .gif with FFmpeg.
+    /// Currently these are the only supported formats.
     let export (ext:string) (wnd:SE_Window) =
         let frames = _frames.Force()        
         if (Seq.length frames) > 0 then        

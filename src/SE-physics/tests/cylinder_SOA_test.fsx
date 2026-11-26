@@ -1,8 +1,8 @@
 #r "../bin/Debug/net10.0/SE-renderer.dll"
 #r "../bin/Debug/net10.0/SE-core.dll"
-#r "../bin/Debug/net10.0/SE-data.dll"
-// #r "../bin/Release/net10.0/SE-renderer.dll"
-// #r "../bin/Release/net10.0/SE-core.dll"
+// #r "../bin/Debug/net10.0/SE-data.dll"
+#r "../bin/Release/net10.0/SE-renderer.dll"
+#r "../bin/Release/net10.0/SE-core.dll"
 #r "nuget: OpenTK, 4.9.4"
 #r "nuget: SkiaSharp, 2.88.6"
 #r "nuget: ImGui.NET, 1.91.6.1"
@@ -42,43 +42,82 @@ type [<Struct>] Velocity = {u:Vector3}
 type [<Measure>] L  
 
 type [<Struct>] Phi = {p:double<V>}
-type [<Struct>] CH2 = {c:double<mol/L>}
-type [<Struct>] CO2 = {c:double<mol/L>}
-type [<Struct>] COH = {c:double<mol/L>}
-type [<Struct>] CNa = {c:double<mol/L>}
-type [<Struct>] I = {i:double<A/m^2>}
-type [<Struct>] Ik = {ik:double<C m/L s>}
-type [<Struct>] NH2 = {n: double<m mol/L s>}
-type [<Struct>] NO2 = {n: double<m mol/L s>}
-type [<Struct>] NOH = {n: double<m mol/L s>}
-type [<Struct>] NNa = {n: double<m mol/L s>}
+type [<Struct>] H2 = {M:double<mol/L>}
+type [<Struct>] O2 = {M:double<mol/L>}
+type [<Struct>] OH = {M:double<mol/L>}
+type [<Struct>] Na = {M:double<mol/L>}
+// type [<Struct>] I = {i:double<A/m^2>}
+// type [<Struct>] Ik = {ik:double<C m/L s>}
+// type [<Struct>] NH2 = {n: double<m mol/L s>}
+// type [<Struct>] NO2 = {n: double<m mol/L s>}
+// type [<Struct>] NOH = {n: double<m mol/L s>}
+// type [<Struct>] NNa = {n: double<m mol/L s>}
+
+let faraday = 96485.0
+let thermalV = 8.31446261815324 * 298.0 / faraday
+let private charge = [| 0.0; 0.0; -1.0; 1.0 |]
+let private diffusivity = [| 4.5e-9; 2.0e-9; 5.3e-9; 1.33e-9 |]
+
+[<Struct>]
+type StepCount = { Value: int }
+
+[<Struct>]
+type Surface = | Anode | Cathode
+
+[<Struct>]
+type Electrode = { SolidV: float; EquilibriumV: float; ExchangeCurrent: float }
+
+[<Struct>]
+type Face = { P: Entity; Q: Entity; Area: float; Distance: float }
+
+[<Struct>]
+type Boundary = { Cell: Entity; Area: float; Surface: Surface; Electrode: Electrode }
+
+[<Struct>]
+type Simulation =
+    val mutable Time: float
+    val mutable AnodeCurrent: float
+    val mutable CathodeCurrent: float
+    val mutable Volume: float
+
+    new(time, anode, cathode, volume) = {
+        Time = time
+        AnodeCurrent = anode
+        CathodeCurrent = cathode
+        Volume = volume
+    }
+
+    member this.Faces = Components.get<Face>().Entities
+    member this.Boundaries = Components.get<Boundary>().Entities
+    
+    // { Cells: Entity[]; Faces: Entity[]; Boundaries: Entity[]; Volume: float
 
 type UpdateColors = struct end
 type ITree = struct end
 type IPoints = struct end
 type IBody = struct end
 
-let [<Literal>] N = 200
+let [<Literal>] N = 100
 let [<Literal>] L = 10
 let [<Literal>] k = 2
 let [<Literal>] ss = "../../../resources/shaders/"
 
-let [<Literal>] Phi_s_anode = 0.5<V>  // ANODE
-let [<Literal>] i0_anode = 1e-2<A/m^2>
-let [<Literal>] a_anode = 0.5
+// let [<Literal>] Φs_a = 0.5<V>  // ANODE
+// let [<Literal>] i0_a = 1e-2<A/m^2>
+// let [<Literal>] a_anode = 0.5
 
-let [<Literal>] Phi_s_cathode = 0.0<V>  // ANODE
-let [<Literal>] i0_cathode = 1e-4<A/m^2>
-let [<Literal>] a_cathode = 0.5
-let [<Literal>] kappa = 0.5<S/m>
+// let [<Literal>] Phi_s_cathode = 0.0<V>  // ANODE
+// let [<Literal>] i0_cathode = 1e-4<A/m^2>
+// let [<Literal>] a_cathode = 0.5
+// let [<Literal>] kappa = 0.5<S/m>
 
-let [<Literal>] C_O2 = 0.0<mol/L>
-let [<Literal>] C_H2 = 0.0<mol/L>
-let [<Literal>] C_OH = 0.5<mol/L>
-let [<Literal>] C_Na = 0.5<mol/L>
-let [<Literal>] F = 96485.0<C/mol>
-let [<Literal>] R = 8.31446261815324<J K^-1 mol^-1>
-let [<Literal>] T = 298.0<K>
+// let [<Literal>] C_O2 = 0.0<mol/L>
+// let [<Literal>] C_H2 = 0.0<mol/L>
+// let [<Literal>] C_OH = 0.5<mol/L>
+// let [<Literal>] C_Na = 0.5<mol/L>
+// let [<Literal>] F = 96485.0<C/mol>
+// let [<Literal>] R = 8.31446261815324<J K^-1 mol^-1>
+// let [<Literal>] T = 298.0<K>
 
 let path =
     "../../../resources/models/cylinder_cellFCStd.gltf"
@@ -95,9 +134,6 @@ let colorbars = Map[
     Colormap.Gray, new Colorbar(Colormap.Gray, 0., 0.5)
 ]
 
-let mesh_names =
-    ResizeArray<string>()
-
 // mutable global variables
 let mutable update_count = 0
 let mutable update_bool = true
@@ -108,74 +144,50 @@ let inline vec3 (v:Vector3) = System.Numerics.Vector3(v.X, v.Y, v.Z)
 // rendering trait
 let solid = prefab3 (IBody()) UpdateColors (Matrix4.CreateScale scale)
 let fluid = prefab3 (IPoints()) UpdateColors (Matrix4.CreateScale scale)
-
-let descretized (tree:Octree<Entity>) e = e |> set ITree |> Entity.addRef tree |> set (tree.GetCount())
 let visual VT mesh e = e |> set (VertexBuffer.create VT mesh) |> set mesh |> set true
-let mref = Entity.getRef<Octree<Entity>>
 
-let grad<'T> (conv:'T->double) (t:Octree<Entity>) ni =
-    let C = Components.get<'T>()
-    
-    let u  = t[ni,  0,0,0]
-    let i  = t[ni, -1,0,0]
-    let i' = t[ni, +1,0,0]
-    let j  = t[ni, 0,-1,0]
-    let j' = t[ni, 0,+1,0]
-    let l  = t[ni, 0,0,-1]
-    let l' = t[ni, 0,0,+1]
-
-    let x1 = double (u.Center - i.Center).X
-    let y1 = double (u.Center - j.Center).Y
-    let z1 = double (u.Center - l.Center).Z
-
-    let x2 = double (i'.Center - u.Center).X
-    let y2 = double (j'.Center - u.Center).Y
-    let z2 = double (l'.Center - u.Center).Z
-
-    let Cx = (-x2)/(x1*(x1+x2))*conv C[i.value] + (x2-x1)/(x1*x2)*conv C[u.value] + x1/(x2*(x1 + x2))*conv C[i'.value]
-    let Cy = (-y2)/(y1*(y1+y2))*conv C[j.value] + (y2-y1)/(y1*y2)*conv C[u.value] + y1/(y2*(y1 + y2))*conv C[j'.value]
-    let Cz = (-z2)/(z1*(z1+z2))*conv C[l.value] + (z2-z1)/(z1*z2)*conv C[u.value] + z1/(z2*(z1 + z2))*conv C[l'.value]
-    Cx + Cy + Cz
-
-let octreeToBuffer<'T> (colorbar:Colorbar) conv e =
+let recolor<'T> conv e =
+    let colorbar = colorbars[Entity.get<Colormap> e]
     let mesh = Entity.get<Mesh> e
-    let tree = Entity.getRef<Octree<Entity>> e
+    let tree = Entity.get<Octree<Entity>> e
     let T = Components.get<'T>()
     let L = mesh.L
     match L with
     | 7 ->
         let vertices = mesh.vertices.AsSpan()
+        let nodes = tree.Nodes
+        // printfn "vertices: %d, nodes: %d" (vertices.Length/7) (nodes.Length)
         let mutable i = 0
-        for u in tree.Nodes do
+        for u in nodes do
             if u.flag = Flag.Leaf then
                 let p = u.Center
                 let c = colorbar[conv T[u.value]]
-                vertices[i*L + 0] <- p.X
-                vertices[i*L + 1] <- p.Y
-                vertices[i*L + 2] <- p.Z
+                // vertices[i*L + 0] <- p.X
+                // vertices[i*L + 1] <- p.Y
+                // vertices[i*L + 2] <- p.Z
                 vertices[i*L + 3] <- c.X
                 vertices[i*L + 4] <- c.Y
                 vertices[i*L + 5] <- c.Z
                 vertices[i*L + 6] <- c.W
-                i <- i + 7        
+                i <- i + 1        
     | 10 ->
         let vertices = mesh.vertices.AsSpan()
         let v = &MemoryMarshal.GetReference(vertices)
         let len = mesh.vertices.Length / L
         for i in 0..len-1 do
             let p = Unsafe.As<float32,Numerics.Vector3>(&Unsafe.Add(&v, i*L))
-            let n = Unsafe.As<float32,Numerics.Vector3>(&Unsafe.Add(&v, i*L + 3))
+            // let n = Unsafe.As<float32,Numerics.Vector3>(&Unsafe.Add(&v, i*L + 3))
             let u = tree.MapTo(p)
             let c = match u.flag with
                     | Flag.Leaf -> colorbar[conv T[u.value]]
                     | _ -> Unsafe.As<float32,Numerics.Vector4>(&Unsafe.Add(&v, i*L + 6))
 
-            vertices[i*L + 1] <- p.Y
-            vertices[i*L + 0] <- p.X
-            vertices[i*L + 2] <- p.Z
-            vertices[i*L + 3] <- n.X
-            vertices[i*L + 4] <- n.Y
-            vertices[i*L + 5] <- n.Z
+            // vertices[i*L + 1] <- p.Y
+            // vertices[i*L + 0] <- p.X
+            // vertices[i*L + 2] <- p.Z
+            // vertices[i*L + 3] <- n.X
+            // vertices[i*L + 4] <- n.Y
+            // vertices[i*L + 5] <- n.Z
             vertices[i*L + 6] <- c.X
             vertices[i*L + 7] <- c.Y
             vertices[i*L + 8] <- c.Z
@@ -200,7 +212,8 @@ SE_UI.Shared.OnRender (fun _ ->
     ImGui.Text($"count: {update_count}")
     
     let mesh = Components.get<bool>().Entries
-    for i in 0..mesh_names.Count-1 do
+    let mesh_names = Components.get<string>().Entries
+    for i in 0..mesh_names.Length-1 do
         ImGui.Checkbox(mesh_names[i], &mesh[i]) |> ignore
     ImGui.End()
 )
@@ -210,7 +223,6 @@ system OnLoad [] (fun _ ->
     let wnd = SE_Window.Shared
     wnd.Camera.Speed <- 1.f
     wnd.CursorState <- CursorState.Grabbed
-
     wnd.Load()
 
     Shaders.load [
@@ -248,11 +260,11 @@ system OnValidate [] (fun _ ->
         wnd.IsRecording <- true
 
     let mesh = Components.get<bool>().Entries
-    // for i in (int Keys.D1)..(int Keys.D1 + mesh.Length-1) do
-        // mesh[i] <- if wnd.Pressed (enum<Keys> (i + int Keys.D1)) then not mesh[i] else mesh[i]
-    mesh[0] <- if wnd.Pressed Keys.D1 then not mesh[0] else mesh[0]
-    mesh[1] <- if wnd.Pressed Keys.D2 then not mesh[1] else mesh[1]
-    mesh[2] <- if wnd.Pressed Keys.D3 then not mesh[2] else mesh[2]
+    for i in 0..mesh.Length-1 do
+        mesh[i] <- if wnd.Pressed (enum<Keys>(int(Keys.D1) + i)) then not mesh[i] else mesh[i]
+    // mesh[0] <- if wnd.Pressed Keys.D1 then not mesh[0] else mesh[0]
+    // mesh[1] <- if wnd.Pressed Keys.D2 then not mesh[1] else mesh[1]
+    // mesh[2] <- if wnd.Pressed Keys.D3 then not mesh[2] else mesh[2]
 
     wireframe_on <- if wnd.Pressed Keys.W then not wireframe_on else wireframe_on
     if wireframe_on then GL.PolygonMode(TriangleFace.FrontAndBack, PolygonMode.Line)
@@ -284,7 +296,7 @@ system OnExit [] (fun _ ->
     // VideoCapture.export ".gif" SE_Window.Shared
 )
 
-system PreRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<bool>; typeof<IBody>] (fun q ->
+system PreRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<bool>] (fun q ->
     let mesh = Components.get<Mesh>()
     let vbuf = Components.get<VertexBuffer>()
     let enabled = Components.get<bool>()    
@@ -293,27 +305,19 @@ system PreRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<bool>; typeof<IBody
         if Entity.has<UpdateColors> e && enabled[e] then
             // VideoCapture.frame SE_Window.Shared
 
-            VertexBuffer.update vbuf[e] mesh[e]        
-            e |> Entity.remove<UpdateColors> |> ignore        
-)
+            if Entity.has<IBody> e then
+                VertexBuffer.update vbuf[e] mesh[e]        
+                Entity.remove<UpdateColors> e |> ignore        
 
-system PreRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<bool>; typeof<IPoints>] (fun q ->
-    let mesh = Components.get<Mesh>()
-    let vbuf = Components.get<VertexBuffer>()
-    let enabled = Components.get<bool>()    
-
-    for e in q do
-        if Entity.has<UpdateColors> e && enabled[e] then
-            VideoCapture.frame SE_Window.Shared
-
-            VertexBuffer.update_sliced vbuf[e] (7 * Entity.get<int> e) mesh[e]        
-            e |> Entity.remove<UpdateColors> |> ignore        
+            elif Entity.has<IPoints> e then
+                VertexBuffer.update_sliced vbuf[e] (Entity.get<int> e) mesh[e]        
+                Entity.remove<UpdateColors> e |> ignore        
 )
 
 system OnRender [] (fun _ ->
     let wnd = SE_Window.Shared
     wnd.Update (fun _ -> GL.Clear(ClearBufferMask.ColorBufferBit ||| ClearBufferMask.DepthBufferBit))
-    SE_UI.Shared.OnRenderFrame(SE_Window.Shared)
+    SE_UI.Shared.OnRenderFrame(wnd)
 )
 
 system OnRender [typeof<Texture>] (fun q ->
@@ -326,42 +330,32 @@ system OnRender [typeof<Texture>] (fun q ->
 
 // render solid volumes
 system OnRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<IBody>] (fun q ->
-    let m = Components.get<Mesh>()
-    let t = Components.get<Matrix4>()
-    let v = Components.get<VertexBuffer>()
-
     let camera = SE_Window.Shared.Camera
     let shader = Shaders.get("s_shader")
-    let enable = Components.get<bool>()
 
     shader.Use()
     shader.SetMatrix4("view", camera.GetViewMatrix())
     shader.SetMatrix4("projection", camera.GetProjectionMatrix())
 
     for e in q do
-        if enable[e] then
-            shader.SetMatrix4("model", t[e])
-            VertexBuffer.draw v[e] m[e]
+        if Entity.get<bool> e then
+            shader.SetMatrix4("model", Entity.get<Matrix4> e)
+            VertexBuffer.draw (Entity.get<VertexBuffer> e) (Entity.get<Mesh> e)
 )
 
 // render points
 system OnRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<IPoints>] (fun q ->
-    let m = Components.get<Mesh>()
-    let t = Components.get<Matrix4>()
-    let v = Components.get<VertexBuffer>()
-
     let camera = SE_Window.Shared.Camera
     let shader = Shaders.get("p_shader")
-    let enable = Components.get<bool>()
 
     shader.Use()
     shader.SetMatrix4("view", camera.GetViewMatrix())
     shader.SetMatrix4("projection", camera.GetProjectionMatrix())
 
     for e in q do
-        if enable[e] then
-            shader.SetMatrix4("model", t[e])
-            VertexBuffer.draw_sliced v[e] (7 * Entity.get<int> e) m[e]
+        if Entity.get<bool> e then
+            shader.SetMatrix4("model", Entity.get<Matrix4> e)
+            VertexBuffer.draw_sliced (Entity.get<VertexBuffer> e) (Entity.get<int> e) (Entity.get<Mesh> e)
 )
 
 system PostRender [] (fun _ ->
@@ -371,10 +365,8 @@ system PostRender [] (fun _ ->
 
 
 system OnLoad [] (fun _ ->
-    let wnd = SE_Window.Shared
-    use gltf = new GLTF.Deserializer(path)
-
     let meshes =
+        use gltf = new GLTF.Deserializer(path)
         gltf.ReadMeshesParallel()
     
     let (v_min,v_max) =
@@ -387,9 +379,10 @@ system OnLoad [] (fun _ ->
         
     printfn "v_min: %A" v_min
     printfn "v_max: %A" v_max
+    let t_count = tree.GetCount()
 
     singleton "electrolyte"
-    |> fluid |> visual VT2 (Mesh.points(N*N*N*7)) |> descretized tree |> set Colormap.Jet
+    |> fluid |> visual VT2 (Mesh.points(t_count)) |> set tree |> set t_count |> set Colormap.Jet
     |> ignore
         
     singleton "anode"
@@ -400,93 +393,287 @@ system OnLoad [] (fun _ ->
     |> solid |> visual VT1 meshes[2] |> set Colormap.Gray
     |> ignore
 
-    mesh_names.Add(sprintf "body_%d: %d/ %d" 0 (tree.GetInternalCount()) (tree.GetCount()))
-    mesh_names.Add(sprintf "body_%d:" 1)
-    mesh_names.Add(sprintf "body_%d:" 2)
-
     entity() |> set (colorbars[Colormap.Jet].AsTexture(0.8f, 0.0f, 120.f, 460.f)) |> ignore
     entity() |> set (colorbars[Colormap.Gray].AsTexture(0.8f, -0.8f, 120.f, 460.f)) |> ignore    
 
     let p = tree.Root.Center    
+    let wnd = SE_Window.Shared
     wnd.Camera.Position <- Vector3(p.X, p.Y, p.Z)
     wnd.Camera.Speed <- wnd.Camera.Speed * 0.1f
-
-    tree.Iter (fun t i -> t[i].value <- entity())
 )
+
+
+let initialize (sim: Simulation) =
+    let cells = Components.get<Cell>()
+    let phis = Components.get<Phi>()
+    let faceComponents = Components.get<Face>()
+    let boundaryComponents = Components.get<Boundary>()
+    // let faces = sim.Faces |> Array.map (fun e ->
+    //     let f = faceComponents[e]
+    //     { FaceData.P = cells[f.P].Index; Q = cells[f.Q].Index; Area = f.Area; Distance = f.Distance })
+    // let boundaries = sim.Boundaries |> Array.map (fun e ->
+    //     let b = boundaryComponents[e]
+    //     { BoundaryData.Cell = cells[b.Cell].Index; Area = b.Area; Surface = b.Surface; Electrode = b.Electrode })
+    let c = Array.init sim.Cells.Length (fun _ -> [| 0.0; 0.0; 500.0; 500.0 |])
+    let phi, currents = solvePotential faces boundaries c (sim.Cells |> Array.map (fun e -> phis[e].P))
+    fluxes faces boundaries c phi currents |> ignore
+    for i in 0 .. sim.Cells.Length-1 do phis[sim.Cells[i]] <- { P = phi[i] }
+    sim.AnodeCurrent <- boundaries |> Array.mapi (fun i b -> if b.Surface = Anode then currents[i] else 0.0) |> Array.sum
+    sim.CathodeCurrent <- boundaries |> Array.mapi (fun i b -> if b.Surface = Cathode then currents[i] else 0.0) |> Array.sum
+
+
+let private dot (x: float[]) (y: float[]) =
+    let mutable sum = 0.0
+    for i in 0 .. x.Length-1 do sum <- sum + x[i]*y[i]
+    sum
+
+let private maxAbs (a: float[]) =
+    let mutable norm = 0.0
+    for x in a do norm <- max norm (if Double.IsFinite x then abs x else infinity)
+    norm
+
+let private boundaryCurrent (c:Components<OH>) (phi:Components<Phi>) (E:Electrode) e =
+    let eq = E.EquilibriumV - thermalV * log (c[e].M / 500.0<mol/L>)
+    let eta = E.SolidV - eq - (double phi[e].p)
+    let x = if abs eta < 1e-14 then 0.0 else eta / (2.0 * thermalV)
+    2.0 * E.ExchangeCurrent * sinh x, E.ExchangeCurrent / thermalV * cosh x
+
+
+let private solvePotential (initial: float[]) =
+    let faces = Components.get<Face>()
+    let boundary = Components.get<Boundary>()
+    let phi = Components.get<Phi>()
+    let c0 = Components.get<H2>()
+    let c1 = Components.get<O2>()
+    let c2 = Components.get<OH>()
+    let c2 = Components.get<Na>()
+    let c = [|c0; c1; c2; c3|]
+    
+    let diff, conductance =
+        for e in faces.Entities do
+            let f = faces[e]
+            let rate s = diffusivity[s] * f.Area / f.Distance
+            // let d s = rate s * (c[f.P][s] - c[f.Q][s])
+            // let g s = rate s * (c[f.P][s] + c[f.Q][s]) / 2.0
+            // faraday * (d 3 - d 2), faraday / thermalV * (g 3 + g 2)) |> Array.unzip
+    // let boundarySlope = Array.zeroCreate c.Length
+    // let rates = Array.zeroCreate boundaries.Length
+    // let residual (phi: float[]) =
+    //     let r = Array.zeroCreate c.Length
+    //     Array.Clear boundarySlope
+    //     for i in 0 .. faces.Length-1 do
+    //         let f = faces[i]
+    //         let current = diff[i] + conductance[i] * (phi[f.P] - phi[f.Q])
+    //         r[f.P] <- r[f.P] + current
+    //         r[f.Q] <- r[f.Q] - current
+    //     for i in 0 .. boundaries.Length-1 do
+    //         let b = boundaries[i]
+    //         let j, slope = boundaryCurrent c phi b
+    //         rates[i] <- b.Area*j
+    //         r[b.Cell] <- r[b.Cell] - rates[i]
+    //         boundarySlope[b.Cell] <- boundarySlope[b.Cell] + b.Area*slope
+    //     r
+    // let linearStep (r: float[]) tolerance =
+    //     let diagonal = Array.copy boundarySlope
+    //     for i in 0 .. faces.Length-1 do
+    //         let f = faces[i]
+    //         diagonal[f.P] <- diagonal[f.P] + conductance[i]
+    //         diagonal[f.Q] <- diagonal[f.Q] + conductance[i]
+    //     let x = Array.zeroCreate c.Length
+    //     let v = Array.zeroCreate c.Length
+    //     let rem = Array.map (~-) r
+    //     let z = Array.mapi (fun p a -> a/diagonal[p]) rem
+    //     let d = Array.copy z
+    //     let mutable rz = dot rem z
+    //     let mutable iter = 0
+    //     while maxAbs rem > tolerance && iter < 2000 do
+    //         for p in 0 .. v.Length-1 do v[p] <- boundarySlope[p]*d[p]
+    //         for i in 0 .. faces.Length-1 do
+    //             let f = faces[i]
+    //             let j = conductance[i]*(d[f.P]-d[f.Q])
+    //             v[f.P] <- v[f.P]+j
+    //             v[f.Q] <- v[f.Q]-j
+    //         let alpha = rz / dot d v
+    //         for p in 0 .. x.Length-1 do
+    //             x[p] <- x[p]+alpha*d[p]
+    //             rem[p] <- rem[p]-alpha*v[p]
+    //             z[p] <- rem[p]/diagonal[p]
+    //         let nextRz = dot rem z
+    //         let beta = nextRz/rz
+    //         for p in 0 .. x.Length-1 do d[p] <- z[p]+beta*d[p]
+    //         rz <- nextRz
+    //         iter <- iter+1
+    //     if not (maxAbs rem <= tolerance) then failwith "Electrolyte potential: linear solve did not converge."
+    //     x
+    
+    let tolerance = 1e-8 * (boundaries |> Array.minBy _.Area).Area
+    let mutable phi = initial
+    let mutable r = residual phi
+    let mutable iter = 0
+    while maxAbs r > tolerance && iter < 40 do
+        let delta = linearStep r (max (0.1*tolerance) (0.01*maxAbs r))
+        let mutable scale = 1.0
+        let candidate () = Array.map2 (fun p d -> p+scale*d) phi delta
+        let mutable nextPhi = candidate()
+        let mutable nextR = residual nextPhi
+        while not (maxAbs nextR < maxAbs r) && scale > 1e-6 do
+            scale <- scale/2.0
+            nextPhi <- candidate()
+            nextR <- residual nextPhi
+        if not (maxAbs nextR < maxAbs r) then
+            failwith "Electrolyte potential: Newton step did not reduce the current residual."
+        phi <- nextPhi
+        r <- nextR
+        iter <- iter+1
+    if not (maxAbs r <= tolerance) then failwith "Electrolyte potential: charge balance did not converge."
+    phi, rates
+    
+let private fluxes (currents: float[]) =
+    let faces = Components.get<Face>()
+    let boundary = Components.get<Boundary>()
+    let phi = Components.get<Phi>()
+    let c0 = Components.get<H2>()
+    let c1 = Components.get<O2>()
+    let c2 = Components.get<OH>()
+    let c2 = Components.get<Na>()
+
+    let interior =
+        faces |> Array.map (fun f ->
+            Array.init 4 (fun s ->
+                let psi = charge[s]*(phi[f.Q]-phi[f.P])/thermalV
+                if abs psi > 2.0 then failwith "Migration exceeds the centered flux limit; refine the transport grid."
+                f.Area*diffusivity[s]/f.Distance *
+                    ((1.0-psi/2.0)*c[f.P][s] - (1.0+psi/2.0)*c[f.Q][s])))
+    let boundary =
+        boundaries |> Array.mapi (fun i b ->
+            let j = currents[i]/faraday
+            match b.Surface with
+            | Anode -> [| 0.0; -j/4.0; j; 0.0 |]
+            | Cathode -> [| j/2.0; 0.0; j; 0.0 |])
+    interior, boundary
 
 // guess potential and concetrations
 system PostLoad [] (fun _ ->
     let e0 = singleton "electrolyte"
-    let e1 = singleton "anode"
-    let e2 = singleton "cathode"
-    let t0 = mref e0
+    let t0 = Entity.get<Octree<Entity>> e0
     let bits = t0.Stencil
     let v_min = t0.Vmin
     let v_max = t0.Vmax
 
-    printfn "count: %d, internal: %d, boundary: %d" (t0.GetCount()) (t0.GetInternalCount()) (t0.GetBoundaryCount())
+    printfn "count: %d, internal: %d, boundary: %d, total: %d" (t0.GetCount()) (t0.GetInternalCount()) (t0.GetBoundaryCount()) (t0.GetTotalCount())
 
-    for i in 0..N-1 do
-        for j in 0..N-1 do
-            for l in 0..3 do
-                if bits[i*N*N + j*N + l] then
-                    let p = GridGeneration3D.to_cartesian_system i j l N v_min v_max
-                    t0.Insert(p)
-    t0.AssignFlags()
+    // for i in 0..k do
+    //     for j in 0..N-1 do
+    //         for l in 0..N-1 do
+    //             if bits[i*N*N + j*N + l] then
+    //                 let p = GridGeneration3D.to_cartesian_system i j l N v_min v_max
+    //                 let ni = t0.Traverse(p)
+    //                 for _ in 1..k do t0.Dense(ni)
+    // for i=N-1 downto N-k-1 do
+    //     for j in 0..N-1 do
+    //         for l in 0..N-1 do
+    //             if bits[i*N*N + j*N + l] then
+    //                 let p = GridGeneration3D.to_cartesian_system i j l N v_min v_max
+    //                 let ni = t0.Traverse(p)
+    //                 for _ in 1..k do t0.Dense(ni)
+    // t0.AssignFlags()
                     
+    printfn "count: %d, internal: %d, boundary: %d, total: %d" (t0.GetCount()) (t0.GetInternalCount()) (t0.GetBoundaryCount()) (t0.GetTotalCount())
     e0
     |> set (t0.GetCount())
     |> ignore
     
+    let anode = { SolidV = 1.6; EquilibriumV = 0.42; ExchangeCurrent = 1e-2 }
+    let cathode = { SolidV = 0.0; EquilibriumV = -0.81; ExchangeCurrent = 1e-4 }
+    let phi0 = ((anode.SolidV - anode.EquilibriumV) + (cathode.SolidV - cathode.EquilibriumV)) / 2.0
     t0.Iter (fun t ni ->
-        t[ni].value
-        |> set {CH2.c = 0.0<mol/L>}
-        |> set {CO2.c = 0.5e-3<mol/L>}
-        |> set {COH.c = 0.5<mol/L>}
-        |> set {CNa.c = 0.5<mol/L>}
-        |> set {Phi.p = 0.0<V>}
-        |> set {Ik.ik = 0.0<C m/L s>}
-        |> set {I.i = 0.0<A/m^2>}
-        |> set {Velocity.u = Vector3.Zero}
-        |> ignore
+        t[ni].value <-
+            entity()
+            |> set {Phi.p = phi0*1.<V>}
+            |> set {H2.M = 0.0<mol/L>}
+            |> set {O2.M = 0.0<mol/L>}
+            |> set {OH.M = 0.5<mol/L>}
+            |> set {Na.M = 0.5<mol/L>}
     )
     
-    octreeToBuffer<Phi> colorbars[Colormap.Jet] (fun p -> double p.p) e0
+    let addFace p q area distance =
+        entity() |> set { Face.P = p; Q = q; Area = area; Distance = distance } |> ignore
+        
+    let addBoundary e area surface electrode =
+        entity() |> set { Boundary.Cell = e; Area = area; Surface = surface; Electrode = electrode } |> ignore
+
+    // let cells = Components.get<>
+    t0.Iter (fun t ni ->
+        let e = t[ni].value
+        let c = t[ni].Center
+        let I,J,K = GridGeneration3D.to_stencil_system N c t0.Vmin t0.Vmax 
+        let neighbor x y z area distance =
+            let p = Numerics.Vector3(float32 x, float32 y, float32 z)
+            let ni = t0.Traverse p
+            if ni >= 0 && t0[ni].flag = Flag.Leaf then
+                let q = t0[ni].value
+                if q = 0u then failwith "Octree leaf has no cell entity."
+                addFace q e (double area) (double distance)
+        let dx = t0.dX
+        let dy = t0.dY
+        let dz = t0.dZ
+        if I > 0 then neighbor (c.X-dx) c.Y c.Z (dy*dz) dx
+        if J > 0 then neighbor c.X (c.Y-dy) c.Z (dx*dz) dy
+        if K > 0 then neighbor c.X c.Y (c.Z-dz) (dx*dy) dz
+        if J = 0 then addBoundary e (double (dx*dz)) Cathode cathode
+        if J = N-1 then addBoundary e (double (dx*dz)) Anode anode
+    )
+    
+    let dx = t0.dX
+    let dy = t0.dY
+    let dz = t0.dZ
+    singleton "sim" |> set (Simulation(0.0, 0.0, 0.0, double(dx*dy*dz))) |> ignore
+
+    recolor<Phi> (fun p -> double p.p) e0
     VertexBuffer.update (Entity.get<VertexBuffer> e0) (Entity.get<Mesh> e0)          
 )
 
 system PostLoad [] (fun _ ->
     printfn "count: %d" (Components.get<Phi>().Count)
-    printfn "count: %d" (Components.get<CH2>().Count)
+    printfn "count: %d" (Components.get<H2>().Count)
     
     let e0 = singleton "electrolyte"
-    let t0 = mref e0
-    printfn "count: %d, internal: %d, boundary: %d" (t0.GetCount()) (t0.GetInternalCount()) (t0.GetBoundaryCount())
+    let e1 = singleton "anode"
+    let e2 = singleton "cathode"
+    // let t0 = mref e0
+    let t0 = Entity.get<Octree<Entity>> e0
+    printfn "count: %d, internal: %d, boundary: %d, total: %d" (t0.GetCount()) (t0.GetInternalCount()) (t0.GetBoundaryCount()) (t0.GetTotalCount())
+
+    // mesh_names.Add(sprintf "body_%d: %d/ %d" 0 (t0.GetInternalCount()) (t0.GetCount()))
+    // mesh_names.Add(sprintf "body_%d:" 1)
+    // mesh_names.Add(sprintf "body_%d:" 2)
+    e0 |> set (sprintf "body_%d: %d/ %d" 0 (t0.GetInternalCount()) (t0.GetCount())) |> ignore
+    e1 |> set (sprintf "body_%d:" 1) |> ignore
+    e2 |> set (sprintf "body_%d:" 2) |> ignore
 )
 
 // compute the overpotential
 let overpotential () =
     let e0 = singleton "electrolyte"
-    let e1 = singleton "anode"
-    let e2 = singleton "cathode"
-    let t0 = mref e0
+    // let t0 = mref e0
+    let t0 = Entity.get<Octree<Entity>> e0
     let bits = t0.Stencil
     let v_min = t0.Vmin
     let v_max = t0.Vmax
 
     let Eeq = 0.0<V>
-    let phi = Components.get<Phi>()
+    let φ = Components.get<Phi>()
 
-    for i in 0..N-1 do
-        for j in 0..N-1 do
-            let l = 0
+    let i = 0
+    for j in 0..N-1 do
+        for l in 0..N-1 do
             if bits[i*N*N + j*N + l] then
                 let p = GridGeneration3D.to_cartesian_system i j l N v_min v_max
                 let u = t0[p]
 
                 if u.bounds = Bounds.Boundary then
-                    let eta = Phi_s_anode - phi[u.value].p - Eeq
-                    let i_HER = i0_anode * (exp((a_anode * F * eta)/(R * T)))
+                    let eta = Φs_a - φ[u.value].p - Eeq
+                    let i_HER = i0_a * (exp((a_anode * F * eta)/(R * T)))
                     let N_H2 = -i_HER/(2.*F)
                     let N_OH = i_HER/F
 
@@ -533,78 +720,81 @@ system OnUpdate [] (fun _ ->
 // Solve the Nernst-Planck transport equations.
 let Nerst_Planck () =
     let e0 = singleton "electrolyte"
-    let e1 = singleton "anode"
-    let e2 = singleton "cathode"
-    let t0 = mref e0
-    let bits = t0.Stencil
-    let v_min = t0.Vmin
-    let v_max = t0.Vmax
+    // let t = mref e0
+    let t = Entity.get<Octree<Entity>> e0
+    let bits = t.Stencil
+    let v_min = t.Vmin
+    let v_max = t.Vmax
     
-    let phi = Components.get<Phi>() 
-    let cH2 = Components.get<CH2>()
-    let cO2 = Components.get<CO2>()
-    let cOH = Components.get<COH>()
-    let cNa = Components.get<CNa>()
+    let cH2 = Components.get<H2>()
+    let cO2 = Components.get<O2>()
+    let cOH = Components.get<OH>()
+    let cNa = Components.get<Na>()
+    let φ = Components.get<Phi>()
 
-    let nodes = t0.Nodes
 
-    for I in 0..N-1 do
-        for J in 0..N-1 do
-            let L = 1
-            if bits[I*N*N + J*N + L] then
-                let p = GridGeneration3D.to_cartesian_system I J L N v_min v_max
-                let i = t0.Traverse(p)
+    let I = 1
+    // for J in 0..N-1 do
+    let options = Threading.Tasks.ParallelOptions(MaxDegreeOfParallelism = 4)
+    Threading.Tasks.Parallel.For(0, N, options, fun J ->
+        let nodes = t.Nodes
+
+        for l in 0..N-1 do
+            if bits[I*N*N + J*N + l] then
+                let p = GridGeneration3D.to_cartesian_system I J l N v_min v_max
+                let i = t.Traverse(p)
                 let u = nodes[i] 
+                ()
 
                 if u.bounds = Bounds.Internal then
                     let N_H2 =
                         let D = 1.0<m^2/s>
                         let z = 1.0                
-                        let diffusion = -(1.0<mol/(m L)> * grad<CH2> (fun x -> double(x.c)) t0 i) * D
-                        let migration = -((z * D * F)/(R*T)) * cH2[u.value].c * (1.0<V/m> * grad<Phi> (fun x -> double(x.p)) t0 i) 
-                        let convection = cH2[u.value].c * 0.0<m/s>
+                        let diffusion = -D * (1.0<mol/L> * diff cH2 t i)
+                        let migration = -((z * D * F)/(R*T)) * cH2[u.value].M * (1.0<V> * diff φ t i) 
+                        let convection = cH2[u.value].M * 0.0<m/s>
                         diffusion + migration + convection
 
                     let N_O2 =
                         let D = 1.0<m^2/s>
                         let z = 2.0                
-                        let diffusion = -(1.0<mol/(m L)> * grad<CO2> (fun x -> double(x.c)) t0 i) * D
-                        let migration = -((z * D * F)/(R*T)) * cO2[u.value].c * (1.0<V/m> * grad<Phi> (fun x -> double(x.p)) t0 i) 
-                        let convection = cO2[u.value].c * 0.0<m/s>
+                        let diffusion = -D * (1.0<mol/L> * diff cO2 t i)
+                        let migration = -((z * D * F)/(R*T)) * cO2[u.value].M * (1.0<V> * diff φ t i) 
+                        let convection = cO2[u.value].M * 0.0<m/s>
                         diffusion + migration + convection
 
                     let N_OH =
                         let D = 1.0<m^2/s>
                         let z = 2.0                
-                        let diffusion = -(1.0<mol/(m L)> * grad<COH> (fun x -> double(x.c)) t0 i) * D
-                        let migration = -((z * D * F)/(R*T)) * cOH[u.value].c * (1.0<V/m> * grad<Phi> (fun x -> double(x.p)) t0 i) 
-                        let convection = cOH[u.value].c * 0.0<m/s>
+                        let diffusion = -D * (1.0<mol/L> * diff cOH t i)
+                        let migration = -((z * D * F)/(R*T)) * cOH[u.value].M * (1.0<V> * diff φ t i) 
+                        let convection = cOH[u.value].M * 0.0<m/s>
                         diffusion + migration + convection
 
                     let N_Na =
                         let D = 1.0<m^2/s>
                         let z = 2.0                
-                        let diffusion = -(1.0<mol/(m L)> * grad<CNa> (fun x -> double(x.c)) t0 i) * D
-                        let migration = -((z * D * F)/(R*T)) * cNa[u.value].c * (1.0<V/m> * grad<Phi> (fun x -> double(x.p)) t0 i) 
-                        let convection = cNa[u.value].c * 0.0<m/s>
+                        let diffusion = -D * (1.0<mol/L> * diff cNa t i)
+                        let migration = -((z * D * F)/(R*T)) * cNa[u.value].M * (1.0<V> * diff φ t i) 
+                        let convection = cNa[u.value].M * 0.0<m/s>
                         diffusion + migration + convection
 
                     let i_e = F * (1.*N_H2 + 2.*N_O2 + 1.*N_OH + 2.*N_Na)
                     u.value
                     |> set {ik = i_e}
                     |> ignore
+    )
 
 
 // solve nabla i_e = 0
 let solve_current_density () =
     let e0 = singleton "electrolyte"
-    let e1 = singleton "anode"
-    let e2 = singleton "cathode"
-    let t0 = mref e0
+    // let t0 = mref e0
+    let t0 = Entity.get<Octree<Entity>> e0
 
     let ik = Components.get<Ik>()
 
-    t0.IterParallel (fun t ni ->
+    t0.IterParallel 4 (fun t ni ->
         match t[ni].bounds with
         | Bounds.Internal -> 
             let u  = t[ni,  0,0,0]
@@ -650,7 +840,7 @@ system OnUpdate [] (fun _ ->
             with
                 | e -> printfn "overpotential %s" e.Message
             try
-                Nerst_Planck ()
+                Nerst_Planck () |> ignore
             with
                 | e -> printfn "Nerst-Planck %s" e.Message
             try
@@ -658,7 +848,7 @@ system OnUpdate [] (fun _ ->
             with
                 | e -> printfn "Solve %s" e.Message
 
-            octreeToBuffer<Phi> colorbars[Entity.get<Colormap> e0] (fun v -> double v.p) e0
+            recolor<Phi> colorbars[Entity.get<Colormap> e0] (fun v -> double v.p) e0
             let electrolyte_count = t0.GetCount()
             e0 |> Entity.add<UpdateColors> |> set electrolyte_count |> ignore
 
@@ -671,7 +861,8 @@ system OnExit [] (fun _ ->
     let e0 = singleton "electrolyte"
     let e1 = singleton "anode"
     let e2 = singleton "cathode"
-    let t0 = mref e0
+    // let t0 = mref e0
+    let t0 = Entity.get<Octree<Entity>> e0
     let bits = t0.Stencil
     let v_min = t0.Vmin
     let v_max = t0.Vmax
@@ -679,16 +870,16 @@ system OnExit [] (fun _ ->
     let ik = Components.get<Ik>()
     let values = ResizeArray<double>()
 
-    let i = N/2
     let j = N/2
-    for l in 0..N-1 do
+    let l = N/2
+    for i in 0..N-1 do
         if bits[i*N*N + j*N + l] then
             let p = GridGeneration3D.to_cartesian_system i j l N v_min v_max
             let u = t0[p]
             if Entity.has<Phi> u.value then
                 let v = double ik[u.value].ik
                 values.Add(v)
-                printfn "ik: %g" v
+                // printfn "ik: %g" v
 
     printfn "values.count: %d" (values.Count)
 

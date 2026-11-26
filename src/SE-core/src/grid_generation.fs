@@ -295,6 +295,7 @@ module GridGeneration2D =
 
 module GridGeneration3D =
 
+    /// returns the middle point of a line 
     let center (a:Vector3) (b:Vector3) =
     // let center (a:Vector3) (b:Vector3) (c:Vector3) =
         let x = a.X + (b.X - a.X) / 2.f
@@ -302,11 +303,13 @@ module GridGeneration3D =
         let z = a.Z + (b.Z - a.Z) / 2.f
         Vector3(x,y,z)
 
+    /// returns the center of a triangle
     let triangle_center a b c =
         let v_min = Vector3.Min(a, Vector3.Min(b,c))
         let v_max = Vector3.Max(a, Vector3.Max(b,c))
         v_min + (v_max - v_min) / 2.f
 
+    /// returns the bounding box from an array of Vector3 s
     let bounds (vertices:Vector3[]) =
         let mutable x_min = vertices[0].X  
         let mutable y_min = vertices[0].Y  
@@ -339,7 +342,7 @@ module GridGeneration3D =
             
         (v_min,v_max) 
 
-        
+    /// returns the bounding box form the union of two bounding boxes 
     let bounds_union (v1_min:Vector3) (v1_max:Vector3) (v2_min:Vector3) (v2_max:Vector3) =
         let x_min = min v1_min.X v2_min.X
         let y_min = min v1_min.Y v2_min.Y
@@ -349,6 +352,7 @@ module GridGeneration3D =
         let z_max = max v1_max.Z v2_max.Z
         (Vector3(x_min,y_min,z_min), Vector3(x_max,y_max,z_min))
 
+    /// returns the union of the bounding boxes among an array of many meshes
     let total_bounds (domains:array<Vector3[]>) =
         let (v0_min,v0_max) = bounds domains[0]
         let mutable v_min = v0_min
@@ -362,13 +366,14 @@ module GridGeneration3D =
 
         (v_min,v_max)
         
-    
+    /// maps the (i,j,k) indices to v(x,y,z) global coordinate system
     let inline to_cartesian_system i j k N (v_min:Vector3) (v_max:Vector3) =
         let dx = (v_max.X - v_min.X) / float32 N
         let dy = (v_max.Y - v_min.Y) / float32 N
         let dz = (v_max.Z - v_min.Z) / float32 N
         Vector3(float32 j * dx + v_min.X, float32 i * dy + v_min.Y, float32 k * dz + v_min.Z)
 
+    /// maps the v(x,y,z) point to (i,j,k) indices
     let inline to_stencil_system (N:int) (p:Vector3) (v_min:Vector3) (v_max:Vector3) =
         let i = int (Math.Round(float32(N-1)*(p.Y - v_min.Y) / (v_max.Y - v_min.Y) |> double, 0))
         let j = int (Math.Round(float32(N-1)*(p.X - v_min.X) / (v_max.X - v_min.X) |> double, 0))
@@ -376,6 +381,7 @@ module GridGeneration3D =
         (i,j,k)
 
 
+    /// OBSOLETE: subdivides the control volume into octants to match the resolution
     let rec assign_stencil_element (stencil:BitArray) N (v_min:Vector3) (v_max:Vector3) (a:Vector3) (b:Vector3) (c:Vector3) =
         let dx = (v_max.X - v_min.X) / float32 N
         let dy = (v_max.Y - v_min.Y) / float32 N
@@ -414,6 +420,7 @@ module GridGeneration3D =
     //         assign_stencil_element stencil N v_min v_max p0 p1 p2
     //     stencil
 
+    /// measures the segment of a scan-line on a axis to apply the marching lines algorithm
     let measure_range (stencil:BitArray) N I J = 
         let mutable lhs = 0
         let mutable rhs = N-1
@@ -428,6 +435,7 @@ module GridGeneration3D =
         let b = max lhs rhs
         (a,b)
         
+    /// checks whether on a scanline the there are any bits to set
     let fill_line_check (stencil:BitArray) N I J =
         let mutable b' = false
         let mutable k = 0
@@ -436,6 +444,7 @@ module GridGeneration3D =
             k <- k + 1
         b'
 
+    /// counts the number of intersections of the marching line with the 3d body
     let measure_marching_rows (stencil:BitArray) N I J =
         let mutable n = 0
         let mutable k = 0
@@ -450,7 +459,8 @@ module GridGeneration3D =
     let (|Even|Odd|Zero|) input =
         if input = 0 || input = 1 then Zero elif input % 2 = 0 then Even else Odd
 
-        
+
+    /// OBSOLETE: the marching lines algorithm
     let fill_bitstencil N (stencil:BitArray) =
         let mutable i = 0
         while i < N do
@@ -506,6 +516,7 @@ module GridGeneration3D =
     //         c && u && d && l && r
             
             
+    /// OBSOLETE: old implementation of voxels datastructure.
     /// creates a volume as voxels bool, where n is the resolution
     let assign_voxels_SIMD (vertices:Span<float32>) (indices:Span<uint>) L N (stencil:BitArray) =
         let indices_count = indices.Length / 3

@@ -62,6 +62,7 @@ module OctreeFlatten =
             n.v_min + (n.v_max - n.v_min) / 2.f
 
 
+    /// checks the intersection of a point with a bounding box
     let intersect (p: Vector3) (v_min: Vector3) (v_max: Vector3) =
         let x = v_min.X <= p.X && p.X <= v_max.X
         let y = v_min.Y <= p.Y && p.Y <= v_max.Y
@@ -69,8 +70,11 @@ module OctreeFlatten =
         x && y && z
 
         
+    /// helper function for running on different thread a function
     let private task_new (fn:unit -> unit) = System.Threading.Tasks.Task.Factory.StartNew(fn)
 
+    /// recursively subdivides the control volume to match the resolution
+    /// each voxel should map to one (i,j,k) index
     let rec subdivide R N v_min v_max (bits:BitArray) (a:Vector3) (b:Vector3) (c:Vector3) =        
         if (b-a).Length() >= R || (a-c).Length() >= R || (c-b).Length() >= R then 
             let ab = GridGeneration3D.center a b
@@ -91,6 +95,8 @@ module OctreeFlatten =
             bits[ci*N*N+cj*N+ck] <- true
             bits[di*N*N+dj*N+dk] <- true
 
+    /// Marching rays - lines alogorithm to fill the rest of the BitArray after initializing the bounds
+    /// of the geometry.
     let fill_scanlines N L (v_min:Vector3) (v_max:Vector3) (vertices:Span<float32>) (indices:Span<uint>) (bits:BitArray) =
         let dx = (v_max.X - v_min.X) / float32 N
         let dy = (v_max.Y - v_min.Y) / float32 N
@@ -141,176 +147,20 @@ module OctreeFlatten =
                 j <- j + 1
         bits
 
-    let fill_scanlines_2 N L (v_min: Vector3) (v_max: Vector3)
-        (vertices: Span<float32>) (indices: Span<uint>) (bits: BitArray) =
-
-        if N <= 0 then
-            invalidArg "N" "Resolution must be positive."
-
-        let rows = int64 N * int64 N
-
-        if rows > int64 Int32.MaxValue / int64 N then
-            invalidArg "N" "The stencil exceeds BitArray's indexing limit."
-
-        if isNull bits || bits.Length <> int (rows * int64 N) then
-            invalidArg "bits" "The stencil length must equal N*N*N."
-
-        if L < 3 || vertices.Length % L <> 0 then
-            invalidArg "vertices" "Vertex records must have stride L >= 3."
-
-        if indices.Length % 3 <> 0 then
-            invalidArg "indices" "Indices must contain complete triangles."
-
-        let lo = [| double v_min.X; double v_min.Y; double v_min.Z |]
-        let hi = [| double v_max.X; double v_max.Y; double v_max.Z |]
-
-        for axis in 0 .. 2 do
-            if not (Double.IsFinite lo[axis] && Double.IsFinite hi[axis])
-               || hi[axis] <= lo[axis] then
-                invalidArg "v_max" "Bounds must be finite and have positive extent."
-
-        // Transform each vertex once into grid coordinates.
-        let vertexCount = vertices.Length / L
-        let points =
-            Array.zeroCreate<struct (double * double * double)> vertexCount
-
-        let scale =
-            Array.init 3 (fun axis -> double N / (hi[axis] - lo[axis]))
-
-        for vertex in 0 .. vertexCount - 1 do
-            let offset = vertex * L
-
-            for axis in 0 .. 2 do
-                let value = double vertices[offset + axis]
-                if not (Double.IsFinite value)
-                   || value < lo[axis] || value > hi[axis] then
-                    invalidArg "vertices"
-                        "Positions must be finite and inside the bounds."
-
-            points[vertex] <-
-                struct (
-                    (double vertices[offset] - lo[0]) * scale[0],
-                    (double vertices[offset + 1] - lo[1]) * scale[1],
-                    (double vertices[offset + 2] - lo[2]) * scale[2]
-                )
-
-        for position in 0 .. indices.Length - 1 do
-            if uint64 indices[position] >= uint64 vertexCount then
-                invalidArg "indices" "A vertex index is out of range."
-
-        // Allocate intersection lists only for populated scanlines.
-        let hits = Array.zeroCreate<ResizeArray<double>> (int rows)
-
-        let firstSample x =
-            max 0 (min N (int (ceil (x - 0.5))))
-
-        let inline intersectEdge y ax ay bx by left right =
-            if (ay <= y && y < by) || (by <= y && y < ay) then
-                // Canonical direction gives shared edges consistent interpolation.
-                let x =
-                    if ay < by then
-                        ax + (y - ay) * (bx - ax) / (by - ay)
-                    else
-                        bx + (y - by) * (ax - bx) / (ay - by)
-
-                struct (min left x, max right x)
-            else
-                struct (left, right)
-
-        for triangle in 0 .. indices.Length / 3 - 1 do
-            let struct (ax, ay, az) = points[int indices[3 * triangle]]
-            let struct (bx, by, bz) = points[int indices[3 * triangle + 1]]
-            let struct (cx, cy, cz) = points[int indices[3 * triangle + 2]]
-
-            let ux, uy, uz = bx - ax, by - ay, bz - az
-            let vx, vy, vz = cx - ax, cy - ay, cz - az
-            let determinant = ux * vy - uy * vx
-
-            // Edge-on triangles do not contribute transverse Z crossings.
-            if determinant <> 0.0 then
-                let dzdx = (uz * vy - uy * vz) / determinant
-                let dzdy = (ux * vz - uz * vx) / determinant
-
-                let firstRow = firstSample (min ay (min by cy))
-                let endRow = firstSample (max ay (max by cy))
-
-                for i in firstRow .. endRow - 1 do
-                    let y = double i + 0.5
-
-                    let struct (l0, r0) =
-                        intersectEdge y ax ay bx by
-                            Double.PositiveInfinity Double.NegativeInfinity
-
-                    let struct (l1, r1) =
-                        intersectEdge y bx by cx cy l0 r0
-
-                    let struct (left, right) =
-                        intersectEdge y cx cy ax ay l1 r1
-
-                    if left < right then
-                        let firstColumn = firstSample left
-                        let endColumn = firstSample right
-
-                        for j in firstColumn .. endColumn - 1 do
-                            let z =
-                                az
-                                + dzdx * (double j + 0.5 - ax)
-                                + dzdy * (y - ay)
-
-                            if not (Double.IsFinite z) then
-                                invalidOp "A triangle intersection is not finite."
-
-                            let row = i * N + j
-
-                            if isNull hits[row] then
-                                hits[row] <- ResizeArray<double>()
-
-                            hits[row].Add(z)
-
-        // Validate before modifying the output. Preserve crossing multiplicity.
-        for row in 0 .. hits.Length - 1 do
-            let line = hits[row]
-
-            if not (isNull line) then
-                line.Sort()
-
-                if line.Count % 2 <> 0 then
-                    invalidOp (
-                        $"Odd intersection count at scanline ({row / N}, {row % N}); "
-                        + "check mesh closure or numerical degeneracies."
-                    )
-
-        bits.SetAll(false)
-
-        for row in 0 .. hits.Length - 1 do
-            let line = hits[row]
-
-            if not (isNull line) then
-                let offset = row * N
-
-                for pair in 0 .. line.Count / 2 - 1 do
-                    let first = firstSample line[2 * pair]
-                    let finish = firstSample line[2 * pair + 1]
-
-                    for k in first .. finish - 1 do
-                        bits[offset + k] <- true
-
-        bits
-
-
-
 
     type Octree<'T>(N: int, k: int, v_min: Vector3, v_max: Vector3) =
         let mutable nodes = Array.zeroCreate<Node<'T>>(N * N * 8)
-        // let c_idx_pool = System.Collections.Generic.Queue<int>(N)
         let c_idx_pool = System.Collections.Generic.Stack<int>(N)
         let mutable capacity = N * N * 8
         let mutable count = 0
-        // let mutable cached_node = 0
         let mutable cached_node = new ThreadLocal<int>()
         let mutable stencil: BitArray = null
         let n' = log10 (float N) / log10 2. |> ceil |> int |> byte
 
+        /// returns the number of exponent to match the desired resolution
+        let rec dd v _n = if _n < n' then dd (v/2.f) (_n + 1uy) else v
+
+        /// allocates memory for newly added nodes, when necessary
         let add_children () =
             let mutable c = -1
             // if c_idx_pool.TryDequeue(&c) then
@@ -329,6 +179,7 @@ module OctreeFlatten =
                 count <- count + 8
                 c
 
+        /// helper function to get the children of an octant as Span<Nodes>
         let children ni =
             nodes.AsSpan(nodes[ni].children, 8)
 
@@ -337,6 +188,7 @@ module OctreeFlatten =
             count <- 1
             add_children () |> ignore
 
+        /// counts the total of nodes that meet a requirement
         let count_t fn =
             let rec count_from ni =
                 let n = nodes[ni]
@@ -360,8 +212,13 @@ module OctreeFlatten =
             count_from 0
 
 
+        /// ctor for Empty node
         let Empty = Node<'T>.Empty
+        
+        /// ctor for Leaf node
         let Leaf = Node<'T>.Leaf
+
+        /// ctor for Node -branch- node
         let Node = Node<'T>.Node
 
         
@@ -454,6 +311,7 @@ module OctreeFlatten =
             | flag -> invalidOp $"{flag} is not defined"
 
 
+        /// runs a function on every children of a branch node
         let forall fn ni =
             let mutable result = true
 
@@ -462,14 +320,13 @@ module OctreeFlatten =
 
             result
 
+        /// checks whether all nodes of an octant are Leafs
         let filledBranch (node: Node<'T>) =
-            node.flag.HasFlag Flag.Leaf
-            && forall (fun f -> f.HasFlag Flag.Leaf) node.parent
+            node.flag = Flag.Leaf && forall ((=) Flag.Leaf) node.parent
 
+        /// checks if every node of an octant is not a Node / branch
         let lowestBrach (node: Node<'T>) =
-            node.flag.HasFlag Flag.Leaf
-            && not (filledBranch node)
-            && forall (fun f -> not (f.HasFlag Flag.Node)) node.parent
+            node.flag = Flag.Leaf && not (filledBranch node) && forall ((<>) Flag.Node) node.parent
 
         /// Converts a leaf's parent to a leaf, while retaining the internal root.
         let rec trim n' k v ni =
@@ -586,6 +443,7 @@ module OctreeFlatten =
             | _ -> ()
 
 
+        /// removes arbitrarily a node from a tree, without collapsing the neighbour nodes
         let rec remove (p: Vector3) n' ni =
             let n = nodes[ni]
 
@@ -661,85 +519,83 @@ module OctreeFlatten =
             | flag -> invalidOp $"{flag} is not defined"
 
 
-        let traverse (p: Vector3) n' k ni =
-            if not (intersect p nodes[0].v_min nodes[0].v_max) then
-                invalidArg "p" "Point is outside the octree bounds."
+        /// traverses the tree while inserting new nodes to match the resolution and trimming factors
+        /// and collapses reduntant nodes
+        let rec traverse (p: Vector3) n' k ni =
+            let n = nodes[ni]
 
-            let rec walk ni =
-                let n = nodes[ni]
+            match n.flag with
+            | Flag.Empty ->
+                failwith "traversed to empty node, make sure that root is not out of bounds"
 
-                match n.flag with
+            | Flag.Leaf when not (intersect p n.v_min n.v_max) ->
+                traverse p n' k n.parent
+                |> trim n' k Unchecked.defaultof<'T>
+
+            | Flag.Leaf ->
+                trim n' k Unchecked.defaultof<'T> ni
+
+            | Flag.Node when not (intersect p n.v_min n.v_max) ->
+                traverse p n' k n.parent
+                |> trim n' k Unchecked.defaultof<'T>
+
+            | Flag.Node ->
+                let o = n.Center
+                let mutable idx = 0
+                idx <- idx + if p.X < o.X then 0 else 1
+                idx <- idx + if p.Y > o.Y then 0 else 2
+                idx <- idx + if p.Z < o.Z then 0 else 4
+
+                let mutable v_min = n.v_min
+                let mutable v_max = n.v_max
+
+                match idx with
+                | 0 ->
+                    v_min <- Vector3(v_min.X, o.Y, v_min.Z)
+                    v_max <- Vector3(o.X, v_max.Y, o.Z)
+                | 1 ->
+                    v_min <- Vector3(o.X, o.Y, v_min.Z)
+                    v_max <- Vector3(v_max.X, v_max.Y, o.Z)
+                | 2 ->
+                    v_min <- Vector3(v_min.X, v_min.Y, v_min.Z)
+                    v_max <- Vector3(o.X, o.Y, o.Z)
+                | 3 ->
+                    v_min <- Vector3(o.X, v_min.Y, v_min.Z)
+                    v_max <- Vector3(v_max.X, o.Y, o.Z)
+                | 4 ->
+                    v_min <- Vector3(v_min.X, o.Y, o.Z)
+                    v_max <- Vector3(o.X, v_max.Y, v_max.Z)
+                | 5 ->
+                    v_min <- Vector3(o.X, o.Y, o.Z)
+                    v_max <- Vector3(v_max.X, v_max.Y, v_max.Z)
+                | 6 ->
+                    v_min <- Vector3(v_min.X, v_min.Y, o.Z)
+                    v_max <- Vector3(o.X, o.Y, v_max.Z)
+                | 7 ->
+                    v_min <- Vector3(o.X, v_min.Y, o.Z)
+                    v_max <- Vector3(v_max.X, o.Y, v_max.Z)
+                | _ ->
+                    failwith "improper idx value"
+
+                let c_idx = n.children + idx
+
+                match nodes[c_idx].flag with
+                | Flag.Empty when n.level >= n' ->
+                    nodes[c_idx] <- Leaf (ni, Unchecked.defaultof<'T>, byte idx, n', v_min, v_max)
+
                 | Flag.Empty ->
-                    failwith "traversed to empty node, make sure that root is not out of bounds"
+                    let childStart = add_children ()
+                    nodes[c_idx] <- Node (ni, childStart, byte idx, n.level + 1uy, v_min, v_max)
 
-                | Flag.Leaf when not (intersect p n.v_min n.v_max) ->
-                    walk n.parent
-                    |> trim n' k Unchecked.defaultof<'T>
+                | _ -> ()
 
-                | Flag.Leaf ->
-                    trim n' k Unchecked.defaultof<'T> ni
+                traverse p n' k c_idx
+                |> trim n' k Unchecked.defaultof<'T>
 
-                | Flag.Node when not (intersect p n.v_min n.v_max) ->
-                    walk n.parent
-                    |> trim n' k Unchecked.defaultof<'T>
+            | flag -> invalidOp $"{flag} is not defined"
 
-                | Flag.Node ->
-                    let o = n.Center
-                    let mutable idx = 0
-                    idx <- idx + if p.X < o.X then 0 else 1
-                    idx <- idx + if p.Y > o.Y then 0 else 2
-                    idx <- idx + if p.Z < o.Z then 0 else 4
 
-                    let mutable v_min = n.v_min
-                    let mutable v_max = n.v_max
-
-                    match idx with
-                    | 0 ->
-                        v_min <- Vector3(v_min.X, o.Y, v_min.Z)
-                        v_max <- Vector3(o.X, v_max.Y, o.Z)
-                    | 1 ->
-                        v_min <- Vector3(o.X, o.Y, v_min.Z)
-                        v_max <- Vector3(v_max.X, v_max.Y, o.Z)
-                    | 2 ->
-                        v_min <- Vector3(v_min.X, v_min.Y, v_min.Z)
-                        v_max <- Vector3(o.X, o.Y, o.Z)
-                    | 3 ->
-                        v_min <- Vector3(o.X, v_min.Y, v_min.Z)
-                        v_max <- Vector3(v_max.X, o.Y, o.Z)
-                    | 4 ->
-                        v_min <- Vector3(v_min.X, o.Y, o.Z)
-                        v_max <- Vector3(o.X, v_max.Y, v_max.Z)
-                    | 5 ->
-                        v_min <- Vector3(o.X, o.Y, o.Z)
-                        v_max <- Vector3(v_max.X, v_max.Y, v_max.Z)
-                    | 6 ->
-                        v_min <- Vector3(v_min.X, v_min.Y, o.Z)
-                        v_max <- Vector3(o.X, o.Y, v_max.Z)
-                    | 7 ->
-                        v_min <- Vector3(o.X, v_min.Y, o.Z)
-                        v_max <- Vector3(v_max.X, o.Y, v_max.Z)
-                    | _ ->
-                        failwith "improper idx value"
-
-                    let c_idx = n.children + idx
-
-                    match nodes[c_idx].flag with
-                    | Flag.Empty when n.level >= n' ->
-                        nodes[c_idx] <- Leaf (ni, Unchecked.defaultof<'T>, byte idx, n', v_min, v_max)
-
-                    | Flag.Empty ->
-                        let childStart = add_children ()
-                        nodes[c_idx] <- Node (ni, childStart, byte idx, n.level + 1uy, v_min, v_max)
-
-                    | _ -> ()
-
-                    walk c_idx
-                    |> trim n' k Unchecked.defaultof<'T>
-
-                | flag -> invalidOp $"{flag} is not defined"
-
-            walk ni
-
+        /// traverses the tree, without manipulating the topology
         let rec traverse_retain (p: Vector3) i =
             if i < 0 || i > count-1 then
                 -1
@@ -775,6 +631,7 @@ module OctreeFlatten =
 
                 | flag -> invalidOp $"{flag} is not defined"
 
+        /// seaches the neighbour nodes on specified node, with relative i,j,k indices
         /// Supports one-cell displacement.
         let iterate_node i j k ni =
             if ni < 0 || ni > count-1 then
@@ -816,6 +673,9 @@ module OctreeFlatten =
                 | flag -> invalidOp $"{flag} is not defined"
 
 
+        /// traverses to the closest -less distant- node at the position v(x,y,z)
+        /// It does not require the node to intersect with the topology of the tree.
+        /// It traverses purely on global coordinate system
         let rec traverse_closest (p: Vector3) i =
             let n = nodes[i]
 
@@ -886,12 +746,16 @@ module OctreeFlatten =
             | flag -> invalidOp $"{flag} is not defined"
 
 
+        /// inserts a new leaf at the v(x,y,y) position without collapsing
+        /// reduntant nodes
         member this.Insert(p) =
             if not (intersect p nodes[0].v_min nodes[0].v_max) then
                 invalidArg "p" "Point is outside the octree bounds."
 
             cached_node.Value <- insert p n' cached_node.Value
 
+        /// inserts a new leaf at the v(x,y,y) position while collapsing
+        /// reduntant nodes
         member this.Put(p: Vector3, value: 'T) =
             let leaf = traverse p n' k cached_node.Value
 
@@ -901,16 +765,24 @@ module OctreeFlatten =
             nodes[leaf].value <- value
             cached_node.Value <- leaf
 
+        /// dynamically updates the topology of the tree when conditions are met
         member this.Update(_trim, _dense, _set) =
             update n' k 0 _trim _dense _set
             this.AssignFlags()
 
+        /// replaces a Leaf node with a fiilled octant Node with all its children Leaf nodes
+        member this.Dense(ni:int) =
+            cached_node.Value <- dense n' ni
+
+        /// returns the count of Leaf nodes
         member this.GetCount() =
             count_t ((=) Flag.Leaf)
 
+        /// gets the total amount of both Leaf nodes and Node nodes - branches
         member this.GetTotalCount() =
             count_t ((<>) Flag.Empty)
 
+        /// returns the count of Boundary leaf nodes
         member this.GetBoundaryCount() =
             let mutable c = 0
             // iter (fun i -> c <- if nodes[i].bounds = Bounds.Boundary then 1 else 0) 0
@@ -918,65 +790,106 @@ module OctreeFlatten =
                 c <- c + if nodes[i].bounds = Bounds.Boundary then 1 else 0
             c
 
+        /// returns the count of Internal leaf nodes
         member this.GetInternalCount() =
             let mutable c = 0
-            // iter (fun i -> c <- if nodes[i].bounds = Bounds.Internal then 1 else 0) 0
             for i in 0..count-1 do
                 c <- c + if nodes[i].bounds = Bounds.Internal then 1 else 0
             c
 
-        // member this.Iter(fn: Octree<'T> -> int -> unit) =
-        //     iter fn this 0
-
+        /// Iterates the Leaf nodes of the tree and applys a lambda function with them 
+        /// The nodes will be the argument of the function
         member this.Iter (fn: Octree<'T> -> int -> unit) =
             for i in 0..count-1 do
                 if nodes[i].flag = Flag.Leaf then fn this i
                 
 
-        member this.IterParallel (fn: Octree<'T> -> int -> unit) =
-            Threading.Tasks.Parallel.For(1, count, (fun i -> if nodes[i].flag = Flag.Leaf then fn this i))
+        /// Iterates in Parallel the Leaf nodes of the tree and applys a lambda function with them 
+        /// The nodes will be the argument of the function
+        member this.IterParallel (num_threads:int) (fn:Octree<'T> -> int -> unit) =
+            let options = Tasks.ParallelOptions(MaxDegreeOfParallelism = num_threads)
+            Tasks.Parallel.For(1, count, options, (fun i -> if nodes[i].flag = Flag.Leaf then fn this i))
             |> ignore
 
+        /// indexes the underlying nodes of the buffer and returns a managed reference
         member this.Item
             with [<MethodImpl(MethodImplOptions.AggressiveInlining)>] get idx =
                 &nodes[idx]
 
+        /// returns the closest - less distant- node of the tree at the specified v(x,y,z) point
         member this.MapTo(p: Vector3) =
             let idx = traverse_closest p 0
             if idx < 1 || idx >= count then failwith "MapClosest() failed to find node"
             else nodes[idx]
 
+        /// removes the node at the specified v(x,y,z) point without collapsing the neighbour nodes
         member this.Remove(p: Vector3) =
             if remove p n' cached_node.Value then
                 cached_node.Value <- 0
 
+        /// removes the node at the specified v(x,y,z) point without collapsing the neighbour nodes
         member this.Remove(x: double, y: double, z: double) =
             this.Remove(Vector3(float32 x, float32 y, float32 z))
 
+        /// returns a span of the underlying buffer with the nodes
         member this.Nodes = nodes.AsSpan(0, count)
+
+        /// the capacity of the allocated buffer
         member this.Capacity = count
+
+        /// the size of the Buffer, allocating more, will resize the buffer
         member this.BufferSize = capacity
+
+        /// The legth of the tree. The required level to match the resolution
         member this.MaxLevel = n'
+
+        /// the rank, which indicates the resolution
         member this.Rank = N
+
+        /// the coefficient which it collapses up to the specidied level
         member this.TrimLevel = k
+
+        /// The lower edge of the bounding box, describing the domain of the tree
         member this.Vmin = v_min
+
+        /// The upper edge of the bounding box, describing the domain of the tree
         member this.Vmax = v_max
+
+        /// the root of the tree. It describes the bounds of the domain the tree can traverse.
+        /// If using multitple tree a a common system for all of the, global coordinates,
+        /// all trees should be defined with the same bounding box.
         member this.Root = nodes[0]
 
+        /// dx of resolution
+        member this.dX = if nodes[0].flag = Flag.Node then dd (v_max.X - v_min.X) 0uy else failwith "Root MUST be Node"   
+        
+        /// dy of resolution
+        member this.dY = if nodes[0].flag = Flag.Node then dd (v_max.Y - v_min.Y) 0uy else failwith "Root MUST be Node"   
+        
+        /// dz of resolution
+        member this.dZ = if nodes[0].flag = Flag.Node then dd (v_max.Z - v_min.Z) 0uy else failwith "Root MUST be Node"   
+
+        /// iterates the neighbour node with its relative (i,j,k) index
+        /// This indexer is meant to bridge the gap between structured grids indexing
+        /// and k-d trees -unstructured- grids different way they traverse the space.
+        /// It is a kind of and Adapther
         member this.Item with get(u,i,j,k) =
             let idx = iterate_node i j k u
             nodes[idx]
             // &nodes[idx]
 
+        /// traverses the tree to the specified point. That point must be part of the topology of the tree
         member this.Item with get(p:Vector3) =
             let idx = traverse_retain p cached_node.Value
             nodes[idx]
             // &nodes[idx]
             
-
+        /// traverses the tree to the point and returns the index of the node containing that point
         member this.Traverse(p:Vector3) =
             traverse_retain p cached_node.Value
 
+        /// assigns the boundary flags on all leaf nodes.
+        /// the boudnary flags are cached to avoid constant recomputation
         member this.AssignFlags() =
             this.Iter (fun t ni ->
                 if ni > -1 && ni < count then
@@ -1027,6 +940,8 @@ module OctreeFlatten =
                     values.Add(nodes[i].value)
             values.ToArray()
 
+        /// the underlying BitArray of the tree. It stores the voxel representation of the grid in
+        /// a memory efficient manner.
         member this.Stencil with get() = stencil and set(value) = stencil <- value
 
             
@@ -1044,65 +959,31 @@ module OctreeFlatten =
         octree.AssignFlags()
         octree       
 
-        
+    /// creates an Octree from the vertex buffer and index buffer of a 3D object. 
     let ofSurface<'T> (N:int) L k (vertices:Span<float32>) (indices:Span<uint>) =
         let (v_min,v_max) = GridGeneration3D.bounds_SIMD vertices L
         let bits = fill_scanlines N L v_min v_max vertices indices (BitArray(N*N*N))
         ofStencil<'T> N k v_min v_max bits        
 
-    /// WARNING: It Disposes the unmanged resources of mesh
-    // if you want to retain the resources in memory, use ofSurface<'T> instead
+    /// creates an Octree from a 3d mesh 
     let ofMesh<'T> N k (mesh:Mesh) =
         let vertices = mesh.vertices.AsSpan()
         let indices  = mesh.indices.AsSpan()
         let L = mesh.L 
         let (v_min,v_max) = GridGeneration3D.bounds_SIMD vertices L
         let bits = fill_scanlines N L v_min v_max vertices indices (BitArray(N*N*N))
-        // mesh.Dispose()
         ofStencil<'T> N k v_min v_max bits        
         
-    /// WARNING: It Disposes the unmanged resources of mesh
-    // create octrees out of a collection of meshes with varying N,k in parallel!!
+    /// creates an Octree from the vertex buffer and index buffer of a 3D object. 
+    /// create octrees out of a collection of meshes with varying N,k in parallel!!
     let ofMeshes<'T> v_min v_max (meshes:array<int*int*Mesh>) =
         meshes
         |> Array.Parallel.map (fun (N,k,mesh) ->
             let vertices = mesh.vertices.AsSpan()
             let indices  = mesh.indices.AsSpan()
             let bits = fill_scanlines N mesh.L v_min v_max vertices indices (BitArray(N*N*N))
-            // mesh.Dispose()
             ofStencil<'T> N k v_min v_max bits        
         )
                     
-
-
-    /// Builds a Quadtree out of a filled stencil
-    /// The values of the Leafs are undefined
-    let ofStencil_2<'T> N _k (v_min:Vector3) (v_max:Vector3) (stencil:BitArray) =
-        let octree = Octree<'T>(N,_k,v_min,v_max)
-        octree.Stencil <- stencil        
-        for i in 0..N-1 do
-            for j in 0..N-1 do
-                for k in 0..N-1 do
-                    if stencil[i*N*N+j*N+k] then
-                        let v =
-                            Vector3(
-                                v_min.X + (float32 j + 0.5f) * (v_max.X - v_min.X) / float32 N,
-                                v_min.Y + (float32 i + 0.5f) * (v_max.Y - v_min.Y) / float32 N,
-                                v_min.Z + (float32 k + 0.5f) * (v_max.Z - v_min.Z) / float32 N
-                            )                    
-                        octree.Put(v, Unchecked.defaultof<'T>)
-        octree.AssignFlags()
-        octree                       
-
-    /// WARNING: It Disposes the unmanged resources of mesh
-    // if you want to retain the resources in memory, use ofSurface<'T> instead
-    let ofMesh_2<'T> N k (mesh:Mesh) =
-        let vertices = mesh.vertices.AsSpan()
-        let indices  = mesh.indices.AsSpan()
-        let L = mesh.L 
-        let (v_min,v_max) = GridGeneration3D.bounds_SIMD vertices L
-        let bits = fill_scanlines_2 N L v_min v_max vertices indices (BitArray(N*N*N))
-        // mesh.Dispose()
-        ofStencil_2<'T> N k v_min v_max bits        
         
         

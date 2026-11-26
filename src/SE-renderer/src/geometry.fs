@@ -286,11 +286,13 @@ module RGeometry =
         (s,v)
 
 
+    /// OBSOLETE: returns the vertices and indices of a cube
     let cube () =
         let (_,vertices) = (3,cube_positions) |> compose (3,cube_normals) |> compose (4,cube_colors)
         let indices = cube_indices
         (vertices,indices)
 
+    /// returns the mesh of a cube
     let cube_unmanaged () =
         let vertices = NativeArray.create<float32> (cube_positions.Length + cube_normals.Length + cube_colors.Length)
         let v = vertices.AsSpan()
@@ -308,11 +310,13 @@ module RGeometry =
             v[10*i+9] <- cube_colors[4*i+3]
         
         let indices = NativeArray.ofArray (cube_indices)        
-        struct(vertices,indices)
+        // struct(vertices,indices)
+        new Mesh(vertices, indices, 10)
 
 
     type State = | Vertices | Indices
 
+    /// returns the normal vector of a polygon - triangle
     let compute_normal (p0:Vector3) (p1:Vector3) (p2:Vector3) =
         let u = p1 - p0
         let v = p2 - p0
@@ -391,7 +395,7 @@ module RGeometry =
         let (_,vertices) = (3,positions) |> compose (3,normals) |> compose (4,colors)
         (vertices,indices)
 
-    /// deserializes the vertices and indices from a .ply file into a NativeArray tuple
+    /// deserializes the vertices and indices from a .ply file into a Mesh 
     let load_ply_unmanaged (path:string, r:float32, g:float32, b:float32, a:float32) =
         let ply = System.IO.File.ReadAllLines(path)
         let mutable vertices_count = 0
@@ -465,11 +469,6 @@ module RGeometry =
             v[10*i + 8] <- g
             v[10*i + 9] <- a
         
-        // {
-        //     vertices = vertices
-        //     indices = indices
-        //     L = 10
-        // }
         new Mesh(vertices, indices, 10)
         
 
@@ -542,6 +541,7 @@ module RGeometry =
         (vertices,indices)
 
 
+    /// deserializes the vertices and indices as a Mesh from a .txt file
     let load_txt_unmanaged (path:string, r:float32, g:float32, b:float32, a:float32) =
         let (vertices,indices) = load_txt(path,r,g,b,a)
         // {
@@ -551,6 +551,7 @@ module RGeometry =
         // }
         new Mesh(NativeArray.ofArray vertices, NativeArray.ofArray indices, 10)
 
+    /// applies a transform matrix over the vertices of a Mesh
     let tranform (transform:Matrix4x4) (mesh:Mesh) = 
         let vertices = cast<float32> mesh.vertices.Ptr
         // let L = 10
@@ -563,6 +564,8 @@ module RGeometry =
         mesh
 
 
+    /// returns a Mesh from a resource file.
+    /// It supports .txt, .ply and .gltf currently
     let load_model (path:string) =
         let r = 0.55f
         let g = 0.55f
@@ -578,12 +581,14 @@ module RGeometry =
         | _ -> failwith "unknow format type"
 
 
+    /// returns the union of the bounded boxes from a collection of Meshes
     let meshes_bounds (meshes:Mesh[]) =
         meshes
         |> Array.Parallel.map (fun mesh -> SE.Core.GridGeneration3D.bounds_SIMD (mesh.vertices.AsSpan()) (mesh.L))
         |> Array.fold (fun (v_min,v_max) (v1,v2) -> (Vector3.Min(v1,v_min)), Vector3.Max(v2,v_max)) (Vector3.One*Single.MaxValue, Vector3.One*Single.MinValue)
 
 
+    /// sets a uniform default color over all the vertices of a Mesh
     let colorfill (r:float32, g:float32, b:float32, a:float32) (mesh:Mesh) =
         let vertices = mesh.vertices.AsSpan()
         let c = Vector4(r,g,b,a)

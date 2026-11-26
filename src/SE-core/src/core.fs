@@ -464,6 +464,7 @@ module Components =
             Console.ForegroundColor <- ConsoleColor.White
             failwith $"Components does not contain {t'.Name}"
 
+    /// removes all the components
     let clearAll () =
         for components in components_table.Values do
             components.Clear()
@@ -682,6 +683,7 @@ type Relations<'T>() =
 module Relation =
     let mutable relations_table = new Dictionary<Type,IRelations>(16)
 
+    /// gets the relation data structure based on its type T
     let from_storage<'T> () =
         if not (relations_table.ContainsKey(typeof<'T>)) then
             let pool = Relations<'T>()
@@ -915,6 +917,7 @@ module Systems =
     let mutable private running = true
     let mutable private updating = true
 
+    /// creates a new system and assigns at a specific Phase
     let add (phase:Phase) (types:Types) (fn:Entities -> unit) =
         // Queries.build types
         match phase with
@@ -933,13 +936,19 @@ module Systems =
         | Free       -> ()
 
 
+    /// quits running the systems, this breaks the update loop and exits with the OnExit systems
     let quit () = running <- false
+
+    /// ingores the OnUpdate systems. On loop, only the rendering systems will run
     let pause () = updating <- false
+
+    /// resumes the OnUpdate systems
     let unpause () = updating <- true
 
+    /// checks whether the loop still runs
     let isRunning () = running
 
-    
+    /// starts running the assigned systems for each phase
     let progress () =
         for (types,fn) in on_load do fn (Queries.get types)
         for (types,fn) in post_load do fn (Queries.get types)  
@@ -957,6 +966,7 @@ module Systems =
         for (types,fn) in on_exit do fn (Queries.get types)
     
 
+    /// starts running the assigned systems for each phase for a predifined number of iterations
     let progress_N (n_iterations:option<int>) count =
         let sw = if count then System.Diagnostics.Stopwatch() else null
         let mutable i = match n_iterations with | Some n -> n | None -> 0
@@ -1014,12 +1024,15 @@ module Observers =
             | OnIterate -> on_iterate.Add (types,fn)        
         )
 
+    /// runs the obersers for the On Entity.add event
     let triggerOnAdd<'T> () =
         for (types,fn) in on_add do fn (Queries.get types)            
 
+    /// runs the obersers for the On Entity.set event
     let triggerOnSet<'T> () =
         for (types,fn) in on_set do fn (Queries.get types)            
 
+    /// runs the obersers for the On Entity.remove event
     let triggerOnRemove<'T> () =
         for (types,fn) in on_remove do fn (Queries.get types)            
         
@@ -1040,12 +1053,16 @@ module Entity =
         else
             refs_table[typeof<'T>] :?> Dictionary<Entity,'T>
 
+    /// OBSOLETE: was meant to add Reference types that are assosiated with entities
+    /// better set these instances on entities with a regular |> set
     let addRef<'T> (t:'T) (id:Entity) =
         let dict = get_ref<'T>()
         match dict.TryAdd(id,t) with
         | true -> id
         | false -> failwith "refs_table failed to add id:Entity to refs table"
 
+    /// OBSOLETE: was meant to fetch Reference types that are assosiated with entities
+    /// better set these instances on entities with a regular |> set
     let getRef<'T> (id:Entity) =
         let dict = get_ref<'T>()
         dict[id]
@@ -1130,6 +1147,7 @@ module Entity =
         if r = 0u then failwith $"{str} -tag is not present in Entities"
         r
 
+    /// returns an entity from its name assigned as singleton
     let singleton str =
         let mutable e = 0u;
         match singletons.TryGetValue(str, &e) with
@@ -1159,13 +1177,16 @@ module Entity =
             if c.Contains id then _comps.Add(t)
         List.ofArray (_comps.ToArray())
 
+    /// returns a formated string representation of the entity
     let sprintf (id:Entity) =
         if entity_names.ContainsKey id then entity_names[id] else $"0x{id:X6}"
 
+    /// prints a formated string representation of the entity
     let printfn (id:Entity) =
         Console.WriteLine(sprintf id)
         // Console.WriteLine("0x{0:X6}", id)
         
+    /// prints a formated string representation of the entity withount new line
     let printf (id:Entity) =
         Console.Write(sprintf id)
     //     Console.Write("0x{0:X6}, ", id)

@@ -54,6 +54,39 @@ type Reaction =
 
 
 module Numerics =
+    open SE.Spatial.OctreeFlatten
+
+    let diff (c:Components<'T>) (t:Octree<Entity>) (ni:int) =
+        let conv (value) =
+            let t = value.GetType()
+            if not (Microsoft.FSharp.Reflection.FSharpType.IsRecord t) then
+                invalidArg (nameof value) "Expected an F# record."
+
+            let first = Microsoft.FSharp.Reflection.FSharpValue.GetRecordFields(value).[0]
+            Convert.ToDouble(first, Globalization.CultureInfo.InvariantCulture)
+    
+        let u  = t[ni,  0,0,0]
+        let i  = t[ni, -1,0,0]
+        let i' = t[ni, +1,0,0]
+        let j  = t[ni, 0,-1,0]
+        let j' = t[ni, 0,+1,0]
+        let l  = t[ni, 0,0,-1]
+        let l' = t[ni, 0,0,+1]
+
+        let x1 = double (u.Center - i.Center).X
+        let y1 = double (u.Center - j.Center).Y
+        let z1 = double (u.Center - l.Center).Z
+
+        let x2 = double (i'.Center - u.Center).X
+        let y2 = double (j'.Center - u.Center).Y
+        let z2 = double (l'.Center - u.Center).Z
+
+        let Cx = (-x2)/(x1*(x1+x2))*conv c[i.value] + (x2-x1)/(x1*x2)*conv c[u.value] + x1/(x2*(x1 + x2))*conv c[i'.value]
+        let Cy = (-y2)/(y1*(y1+y2))*conv c[j.value] + (y2-y1)/(y1*y2)*conv c[u.value] + y1/(y2*(y1 + y2))*conv c[j'.value]
+        let Cz = (-z2)/(z1*(z1+z2))*conv c[l.value] + (z2-z1)/(z1*z2)*conv c[u.value] + z1/(z2*(z1 + z2))*conv c[l'.value]
+        (Cx + Cy + Cz)*1.0<m^-1>
+
+
 
     let derivative1 (node:Octree.Node<'T>) (F:Octree.Node<'T> -> double) =
         let u = node[ 0,0,0]

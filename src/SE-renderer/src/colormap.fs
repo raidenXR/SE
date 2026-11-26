@@ -28,6 +28,7 @@ module Colormaps =
     let [<Literal>] MAP_SIZE = 64
     let [<Literal>] ALPHA = 255uy
 
+    /// spring color pallete
     let spring () =
         let buffer = Array.zeroCreate<SKColor> MAP_SIZE
         for i in 0..MAP_SIZE - 1 do
@@ -38,6 +39,7 @@ module Colormaps =
             buffer[i] <- SKColor(r,g,b)
         buffer
 
+    /// summer color pallete
     let summer () =
         let buffer = Array.zeroCreate<SKColor> MAP_SIZE
         for i in 0..MAP_SIZE - 1 do
@@ -48,6 +50,7 @@ module Colormaps =
             buffer[i] <- SKColor(r,g,b)
         buffer
 
+    /// autumn color pallete
     let autumn () =
         let buffer = Array.zeroCreate<SKColor> MAP_SIZE
         for i in 0..MAP_SIZE - 1 do
@@ -58,6 +61,7 @@ module Colormaps =
             buffer[i] <- SKColor(r,g,b)
         buffer
         
+    /// winter color pallete
     let winter () =
         let buffer = Array.zeroCreate<SKColor> MAP_SIZE
         for i in 0..MAP_SIZE - 1 do
@@ -68,6 +72,7 @@ module Colormaps =
             buffer[i] <- SKColor(r,g,b)
         buffer
 
+    /// gray color pallete
     let gray () =
         let buffer = Array.zeroCreate<SKColor> MAP_SIZE
         for i in 0..MAP_SIZE - 1 do
@@ -78,6 +83,7 @@ module Colormaps =
             buffer[i] <- SKColor(r,g,b)
         buffer
 
+    /// hot color pallete
     let hot () =
         let buffer = Array.zeroCreate<SKColor> MAP_SIZE
         for n in 0..MAP_SIZE - 1 do
@@ -91,6 +97,7 @@ module Colormaps =
             buffer[n] <- SKColor(byte (r * 255.), byte (g * 255.), byte (b * 255.))
         buffer
 
+    /// cool color pallete
     let cool () =
         let buffer = Array.zeroCreate<SKColor> MAP_SIZE
         for n in 0..MAP_SIZE - 1 do
@@ -105,6 +112,7 @@ module Colormaps =
         buffer
 
 
+    /// jet color pallete
     let jet () =
         let buffer : SKColor[] = Array.zeroCreate MAP_SIZE
         let n = int (Math.Ceiling(float MAP_SIZE / 4.0))
@@ -216,21 +224,26 @@ type Colorbar(colormap:Colormap, z_min:float, z_max:float) =
                 paint.Dispose()
             is_disposed <- true
 
+    /// the bounding box of the colorbar texture
     member x.Bounds
         with get() = (zmin,zmax)
         and set(value) =
             zmin <- fst value
             zmax <- snd value
 
+    /// the colormap kind of the colorbar
     member x.Colormap
         with get() = ReadOnlySpan<SKColor>(colormap)
 
+    /// releases the unmanaged resources
     member x.Dispose() = (x :> IDisposable).Dispose()
     
+    /// the width of the colorbar texture
     member x.W 
         with get() = w
         and set(value) = w <- value
 
+    /// the height of the colorbar texture
     member x.H 
         with get() = h
         and set(value) = h <- value
@@ -248,6 +261,7 @@ type Colorbar(colormap:Colormap, z_min:float, z_max:float) =
                 Vector4(1.f, 1.f, 1.f, 1.f)
     
 
+    /// updates the vertices and indices of the colorbar texture to adapt to dynamic values
     member x.Update () =
         let transform = Matrix3x2.CreateTranslation(0.7f, 0.0f) * Matrix3x2.CreateScale(0.5f, 0.5f)
         let pos = Vector2.Transform(Vector2(1.0f, 0.5f), transform)
@@ -297,6 +311,7 @@ type Colorbar(colormap:Colormap, z_min:float, z_max:float) =
         label_pts_slice <- Memory<SKPoint>(label_pts, 0, n)
 
 
+    /// draws the Colorbar texture to an SKCanvas
     member this.Draw(canvas:SKCanvas) =
         canvas.DrawVertices(SKVertexMode.Triangles, vertices, null, colors, indices, paint)
         canvas.DrawPoints(SKPointMode.Lines, tick_pts, paint)
@@ -305,6 +320,7 @@ type Colorbar(colormap:Colormap, z_min:float, z_max:float) =
         canvas.DrawText(label_vals[i].ToString("N3"), slice[i].X, slice[i].Y, paint)
 
 
+    /// draws the Colorbar as an OpenGL - OpenTK texture
     member this.AsTexture (X,Y,w:float32, h:float32) =
         let transform = Matrix3x2.CreateTranslation(-0.9f, -0.9f) * Matrix3x2.CreateScale(0.9f, 0.9f)
         let pos = Vector2.Transform(Vector2.One, transform)

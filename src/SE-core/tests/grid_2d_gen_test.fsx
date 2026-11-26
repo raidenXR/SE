@@ -4,17 +4,17 @@
 
 open SE
 open SE.Core
-open SE.Spatial
+// open SE.Spatial
 open System.Numerics
 open System
 open GridGeneration2D
 open Plotting
 
-open Quadtree
+open SE.Spatial.QuadtreeFlatten
 
 open SkiaSharp
 
-let get_pixels (N:int) (path:string) =
+let get_pixels (N':int) (path:string) =
     let is_black (p:SKColor) =
         p.Blue < 80uy && p.Green < 80uy && p.Red < 80uy
 
@@ -22,6 +22,7 @@ let get_pixels (N:int) (path:string) =
     use bitmap = SKBitmap.FromImage(image)
     let w = bitmap.Width
     let h = bitmap.Height
+    let N = max w h
     let stencil = System.Collections.BitArray(N*N)
 
     let mutable x_min = double N
@@ -30,23 +31,33 @@ let get_pixels (N:int) (path:string) =
     let mutable y_max = 0.0
     let mutable total_pixels = 0
 
-    for j in 0..w-1 do
-        for i in 0..h-1 do
+    
+    for i in 0..h-1 do
+        for j in 0..w-1 do
             if is_black (bitmap.GetPixel(i,j)) then
-                let ii = int(double i * double N / double h)
-                let jj = int(double j * double N / double w)
-                stencil[(N-jj)*N+ii] <- true
+                let p = Vector2(float32 i, float32 j)
+                let (ii,jj) = GridGeneration2D.to_stencil_system N p (Vector2.Zero) (float32(N) * Vector2.One) 
+                // let ii = int(double i * double N / double h)
+                // let jj = int(double j * double N / double w)
+                stencil[(N-ii)*N+jj] <- true
                 x_min <- min (double j) x_min
                 y_min <- min (double i) y_min
                 x_max <- max (double j) x_max
                 y_max <- max (double i) y_max
                 total_pixels <- total_pixels + 1
+                
+        for j in w..N-1 do
+            stencil[(N-i)*N+j] <- false
+    for i in 0..N-1 do
+        for j in w..N-1 do
+            stencil[(N-i)*N+j] <- false
 
     printfn "N: %d, total_pixels: %d" N total_pixels
-    (stencil, N, Vector2(float32 x_min, float32 y_min), Vector2(float32 x_max, float32 y_max))
+    (stencil, N, Vector2.Zero, float32(N) * Vector2.One)
     
 
-let N = 1000
+let N' = 100
+let k = 4
 
 
 // let path = "domains/coordinates_dense.dat"
@@ -63,10 +74,10 @@ let N = 1000
 // let tree = Quadtree.ofBoundaries<double> N 4 points
 
 // let path = "domains/random_domain.png"
-let path = "domains/random_domain_2.png"
+let path = "domains/hokkaido-cows_bw.png"
 // let path = "domains/random_domain_3.png"
-let (_stencil,N',v_min,v_max) = get_pixels N path
-let tree = Quadtree.ofBits<double> N 4 v_min v_max _stencil
+let (_stencil,N,v_min,v_max) = get_pixels N' path
+let tree = ofStencil<double> N k v_min v_max _stencil
 
 let pts = tree.AsPoints()
 let xs = pts |> Array.map (fun v -> double v.X)
@@ -76,8 +87,9 @@ let ys = pts |> Array.map (fun v -> double v.Y)
 // let yy = points |> Array.map (fun v -> double v.Y)
 
 let sb = System.Text.StringBuilder(1024)
-Quadtree.write_rects_to_sb tree.Root sb
-let rects = string sb
+// Quadtree.write_rects_to_sb tree.Root sb
+// let rects = string sb
+let rects = string (tree.WriteRects(sb))
 // sb.Clear()
 // Quadtree.write_rects_to_sb bounds_tree.Root sb
 // let bounds_rects = string sb
