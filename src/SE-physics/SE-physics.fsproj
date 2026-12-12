@@ -7,7 +7,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="src/physics.fs" />
+    <!-- <Compile Include="src/physics.fs" /> -->
+    <!-- <Compile Include="src/numerics.fs" /> -->
+    <!-- <Compile Include="src/settings.fs" /> -->
+    <Compile Include="src/solver.fs" />
   </ItemGroup>
 
   <ItemGroup>

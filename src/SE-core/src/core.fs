@@ -3,6 +3,7 @@
 open System
 open System.Collections.Generic
 open System.Numerics
+open System.Threading
 open System.Threading.Tasks
 open System.Runtime.CompilerServices
 open System.Runtime.InteropServices
@@ -83,12 +84,17 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
     let mutable items = if _ids <> null then _items else Array.zeroCreate<'T> capacity
 
     // cache current
-    let mutable idx_current = -1
-    let mutable id_current = 0x00u
+    // let mutable idx_current = -1
+    // let mutable id_current = 0x00u
 
     // cache prev
-    let mutable idx_prev = -1
-    let mutable id_prev = 0x00u
+    // let mutable idx_prev = -1
+    // let mutable id_prev = 0x00u
+
+    let idx_current = new ThreadLocal<int>(fun () -> -1)
+    let id_current = new ThreadLocal<Entity>(fun () -> 0x00u)
+    let idx_prev = new ThreadLocal<int>(fun () -> -1)
+    let id_prev = new ThreadLocal<Entity>(fun () -> 0x00u)
 
     let first () = ids[0]
     
@@ -99,7 +105,36 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
             printf $"0x{id:X6}, "
         printfn ""
 
-    let linear_search a b id (idx:byref<int>) =
+    // let linear_search a b id (idx:byref<int>) =
+    //     let mutable i = a
+    //     let mutable break' = false
+    //     let mutable r = false
+    //     while i < b && not break' do
+    //         if ids[i] = id then
+    //             break' <- true
+    //             idx <- i
+    //             r <- true
+    //             idx_prev <- idx_current
+    //             idx_current <- i
+    //             id_prev <- id_current
+    //             id_current <- id
+    //         i <- i + 1
+    //     r                
+
+    // let rec binary_search a b id (idx:byref<int>) =
+    //     let m = a + (b - a) / 2
+    //     if id = ids[m] then
+    //         idx <- m
+    //         idx_prev <- idx_current
+    //         idx_current <- m
+    //         id_prev <- id_current
+    //         id_current <- id
+    //         true
+    //     elif id < ids[m] && (b - a > 4) then binary_search a m id &idx
+    //     elif id > ids[m] && (b - a > 4) then binary_search m b id &idx
+    //     else linear_search a b id &idx
+                
+    let linear_search a b id (idx: byref<int>) =
         let mutable i = a
         let mutable break' = false
         let mutable r = false
@@ -108,26 +143,25 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
                 break' <- true
                 idx <- i
                 r <- true
-                idx_prev <- idx_current
-                idx_current <- i
-                id_prev <- id_current
-                id_current <- id
+                idx_prev.Value <- idx_current.Value
+                idx_current.Value <- i
+                id_prev.Value <- id_current.Value
+                id_current.Value <- id
             i <- i + 1
-        r                
+        r
 
-    let rec binary_search a b id (idx:byref<int>) =
+    let rec binary_search a b id (idx: byref<int>) =
         let m = a + (b - a) / 2
         if id = ids[m] then
             idx <- m
-            idx_prev <- idx_current
-            idx_current <- m
-            id_prev <- id_current
-            id_current <- id
+            idx_prev.Value <- idx_current.Value
+            idx_current.Value <- m
+            id_prev.Value <- id_current.Value
+            id_current.Value <- id
             true
         elif id < ids[m] && (b - a > 4) then binary_search a m id &idx
         elif id > ids[m] && (b - a > 4) then binary_search m b id &idx
         else linear_search a b id &idx
-                
                 
     let resize () = 
         capacity <- capacity * 2
@@ -147,32 +181,83 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
                     items[i] <- d
                     items[j] <- c 
 
+    // /// apply binary search for the lookup
+    // /// caches latest indices
+    // let contains (id:Entity) (idx:byref<int>) =
+    //     if count = 0 || id < first() || id > last() then 
+    //         idx <- -1
+    //         false
+    //     elif idx_current <> - 1 && ids[idx_current] = id then
+    //         idx <- idx_current
+    //         true
+    //     elif idx_current <> - 1 && ids[idx_current + 1] = id then
+    //         idx_prev <- idx_current
+    //         idx_current <- idx_current + 1
+    //         id_prev <- id_current
+    //         id_current <- id
+    //         idx <- idx_current
+    //         true
+    //     elif idx_current > 1 && ids[idx_current - 1] = id then
+    //         idx_prev <- idx_current
+    //         idx_current <- idx_current - 1
+    //         id_prev <- id_current
+    //         id_current <- id
+    //         idx <- idx_current
+    //         true
+    //     elif idx_current > 0 && count > 2 then
+    //         let l = if idx - 1 < 0 then 0 else idx_prev - 1
+    //         let r = if idx_current < count + 1 then idx_current + 1 else count - 1
+    //         if ids[l] = id then
+    //             idx <- l
+    //             true
+    //         elif ids[r] = id then
+    //             idx <- r
+    //             true
+    //         elif count >= 8 then binary_search 0 count id &idx
+    //         else linear_search 0 count id &idx            
+    //     elif idx_prev <> - 1 && ids[idx_prev] = id then
+    //         idx <- idx_prev
+    //         true
+    //     elif idx_prev > 0 && count > 2 then
+    //         let l = if idx - 1 < 0 then 0 else idx_prev - 1
+    //         let r = if idx_prev < count + 1 then idx_prev + 1 else count - 1
+    //         if ids[l] = id then
+    //             idx <- l 
+    //             true
+    //         elif ids[r] = id then
+    //             idx <- r
+    //             true
+    //         elif count >= 8 then binary_search 0 count id &idx
+    //         else linear_search 0 count id &idx            
+    //     elif count >= 8 then binary_search 0 count id &idx
+    //     else linear_search 0 count id &idx
+                    
     /// apply binary search for the lookup
     /// caches latest indices
     let contains (id:Entity) (idx:byref<int>) =
         if count = 0 || id < first() || id > last() then 
             idx <- -1
             false
-        elif idx_current <> - 1 && ids[idx_current] = id then
-            idx <- idx_current
+        elif idx_current.Value <> - 1 && ids[idx_current.Value] = id then
+            idx <- idx_current.Value
             true
-        elif idx_current <> - 1 && ids[idx_current + 1] = id then
-            idx_prev <- idx_current
-            idx_current <- idx_current + 1
-            id_prev <- id_current
-            id_current <- id
-            idx <- idx_current
+        elif idx_current.Value <> - 1 && ids[idx_current.Value + 1] = id then
+            idx_prev.Value <- idx_current.Value
+            idx_current.Value <- idx_current.Value + 1
+            id_prev.Value <- id_current.Value
+            id_current.Value <- id
+            idx <- idx_current.Value
             true
-        elif idx_current > 1 && ids[idx_current - 1] = id then
-            idx_prev <- idx_current
-            idx_current <- idx_current - 1
-            id_prev <- id_current
-            id_current <- id
-            idx <- idx_current
+        elif idx_current.Value > 1 && ids[idx_current.Value - 1] = id then
+            idx_prev.Value <- idx_current.Value
+            idx_current.Value <- idx_current.Value - 1
+            id_prev.Value <- id_current.Value
+            id_current.Value <- id
+            idx <- idx_current.Value
             true
-        elif idx_current > 0 && count > 2 then
-            let l = if idx - 1 < 0 then 0 else idx_prev - 1
-            let r = if idx_current < count + 1 then idx_current + 1 else count - 1
+        elif idx_current.Value > 0 && count > 2 then
+            let l = if idx - 1 < 0 then 0 else idx_prev.Value - 1
+            let r = if idx_current.Value < count + 1 then idx_current.Value + 1 else count - 1
             if ids[l] = id then
                 idx <- l
                 true
@@ -181,12 +266,12 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
                 true
             elif count >= 8 then binary_search 0 count id &idx
             else linear_search 0 count id &idx            
-        elif idx_prev <> - 1 && ids[idx_prev] = id then
-            idx <- idx_prev
+        elif idx_prev.Value <> - 1 && ids[idx_prev.Value] = id then
+            idx <- idx_prev.Value
             true
-        elif idx_prev > 0 && count > 2 then
-            let l = if idx - 1 < 0 then 0 else idx_prev - 1
-            let r = if idx_prev < count + 1 then idx_prev + 1 else count - 1
+        elif idx_prev.Value > 0 && count > 2 then
+            let l = if idx - 1 < 0 then 0 else idx_prev.Value - 1
+            let r = if idx_prev.Value < count + 1 then idx_prev.Value + 1 else count - 1
             if ids[l] = id then
                 idx <- l 
                 true
@@ -198,11 +283,57 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
         elif count >= 8 then binary_search 0 count id &idx
         else linear_search 0 count id &idx
                     
-    let cache_index2 (i:int) =
-        idx_prev <- idx_current
-        idx_current <- i
-        id_prev <- id_current
-        id_current <- ids[i]
+    // let cache_index2 (i:int) =
+    //     idx_prev <- idx_current
+    //     idx_current <- i
+    //     id_prev <- id_current
+    //     id_current <- ids[i]
+
+    let cache_index2 (i: int) =
+        idx_prev.Value <- idx_current.Value
+        idx_current.Value <- i
+        id_prev.Value <- id_current.Value
+        id_current.Value <- ids[i]
+
+    // let contains2 (id:Entity) (idx:byref<int>) =
+    //     idx <- -1
+
+    //     if count = 0 || id < ids[0] || id > ids[count - 1] then
+    //         false
+    //     else
+    //         let mutable found = -1
+
+    //         if idx_current >= 0 && idx_current < count && ids[idx_current] = id then
+    //             found <- idx_current
+    //         elif idx_current >= 0 && idx_current + 1 < count && ids[idx_current + 1] = id then
+    //             found <- idx_current + 1
+    //         elif idx_current > 0 && ids[idx_current - 1] = id then
+    //             found <- idx_current - 1
+    //         elif idx_prev >= 0 && idx_prev < count && ids[idx_prev] = id then
+    //             found <- idx_prev
+    //         elif count < 8 then
+    //             let mutable i = 0
+    //             while i < count && found = -1 do
+    //                 if ids[i] = id then found <- i
+    //                 i <- i + 1
+    //         else
+    //             let mutable low = 0
+    //             let mutable high = count - 1
+    //             while low <= high && found = -1 do
+    //                 let mid = low + (high - low) / 2
+    //                 if ids[mid] = id then
+    //                     found <- mid
+    //                 elif ids[mid] < id then
+    //                     low <- mid + 1
+    //                 else
+    //                     high <- mid - 1
+
+    //         if found < 0 then
+    //             false
+    //         else
+    //             idx <- found
+    //             if found <> idx_current then cache_index2 found
+    //             true
 
     let contains2 (id:Entity) (idx:byref<int>) =
         idx <- -1
@@ -212,14 +343,14 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
         else
             let mutable found = -1
 
-            if idx_current >= 0 && idx_current < count && ids[idx_current] = id then
-                found <- idx_current
-            elif idx_current >= 0 && idx_current + 1 < count && ids[idx_current + 1] = id then
-                found <- idx_current + 1
-            elif idx_current > 0 && ids[idx_current - 1] = id then
-                found <- idx_current - 1
-            elif idx_prev >= 0 && idx_prev < count && ids[idx_prev] = id then
-                found <- idx_prev
+            if idx_current.Value >= 0 && idx_current.Value < count && ids[idx_current.Value] = id then
+                found <- idx_current.Value
+            elif idx_current.Value >= 0 && idx_current.Value + 1 < count && ids[idx_current.Value + 1] = id then
+                found <- idx_current.Value + 1
+            elif idx_current.Value > 0 && ids[idx_current.Value - 1] = id then
+                found <- idx_current.Value - 1
+            elif idx_prev.Value >= 0 && idx_prev.Value < count && ids[idx_prev.Value] = id then
+                found <- idx_prev.Value
             elif count < 8 then
                 let mutable i = 0
                 while i < count && found = -1 do
@@ -241,7 +372,7 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
                 false
             else
                 idx <- found
-                if found <> idx_current then cache_index2 found
+                if found <> idx_current.Value then cache_index2 found
                 true
 
     let warning condition (str:string) =
@@ -277,25 +408,46 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
             ids[i + l] <- ids[i]
             items[i + l] <- items[i]
 
-    let remove (id:Entity) =
+    // let remove (id:Entity) =
+    //     let mutable i = -1
+    //     if contains id &i then
+    //         backward i
+    //         count <- count - 1
+    //         idx_current <- -1
+    //         idx_prev <- -1
+    //         id_prev <- 0x00u
+    //         id_current <- 0x00u
+
+    let remove (id: Entity) =
         let mutable i = -1
         if contains id &i then
             backward i
             count <- count - 1
-            idx_current <- -1
-            idx_prev <- -1
-            id_prev <- 0x00u
-            id_current <- 0x00u
+            idx_current.Value <- -1
+            idx_prev.Value <- -1
+            id_prev.Value <- 0x00u
+            id_current.Value <- 0x00u
 
+
+    // let remove_slice (q:Entities) =
+    //     let mutable i = -1
+    //     if contains q[0] &i then
+    //         backward_slice i q.Count
+    //         count <- count - 1
+    //         idx_current <- -1
+    //         idx_prev <- -1
+    //         id_prev <- 0x00u
+    //         id_current <- 0x00u            
+    // 
     let remove_slice (q:Entities) =
         let mutable i = -1
         if contains q[0] &i then
             backward_slice i q.Count
             count <- count - 1
-            idx_current <- -1
-            idx_prev <- -1
-            id_prev <- 0x00u
-            id_current <- 0x00u            
+            idx_current.Value <- -1
+            idx_prev.Value <- -1
+            id_prev.Value <- 0x00u
+            id_current.Value <- 0x00u            
         
 
     let clear () = count <- 0        
@@ -315,6 +467,7 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
         member this.Sort () = sort ()
         member this.PrintEntities () = printEntities ()
 
+    /// inserts a new entry in the container
     member this.Insert (id:Entity) =
         if count + 1 >= capacity then 
             resize ()
@@ -332,6 +485,7 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
                 ids[i] <- id
                 count <- count + 1
 
+    /// appends a new entry in the container
     member this.Add (id:Entity, value:'T) =
         if count + 1 >= capacity then 
             resize ()
@@ -351,19 +505,24 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
                 count <- count + 1
             
 
+    /// removes the specified entry from the container
     member this.Remove (id:Entity) =
         remove id
 
+    /// checks whether it contains the specified entry
     member this.Contains (id:Entity) =
         let mutable i = -1
         contains id &i
 
+    /// ensures that the ids and items are sorted accordingly
     member this.Sort () = sort ()
     
     member this.Item
         with get(id:Entity) =
-            if id_current = id && idx_current > -1 then
-                &items[idx_current]
+            // if id_current = id && idx_current > -1 then
+            //     &items[idx_current]
+            if id_current.Value = id && idx_current.Value > -1 then
+                &items[idx_current.Value]
             else
                 let mutable i = -1
                 match contains id &i with
@@ -382,8 +541,10 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
                    
     member this.Get2
         with get(id:Entity) =
-            if id_current = id && idx_current > -1 then
-                &items[idx_current]
+            // if id_current = id && idx_current > -1 then
+            //     &items[idx_current]
+            if id_current.Value = id && idx_current.Value > -1 then
+                &items[idx_current.Value]
             else
                 let mutable i = -1
                 match contains2 id &i with
@@ -399,16 +560,23 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
                     &items[0]
                 | true -> 
                     &items[i]
-                   
+                
+    /// returns the slices of the entities ids               
     member this.Entities with get() = Entities(ids, 0, count)
 
+    /// returns the slice of the items
     member this.Entries with get() = Span(items, 0, count)
 
+    /// gets the count of the ids and items in the container
     member this.Count with get() = count
 
+    /// clears the container, it simply zeros the contaner buffer. It does not destroy any entities ids
     member this.Clear() = clear ()
 
-    /// assumes the entities are continuous
+    /// checks the first and last value of the query if matches the underlying segment of the
+    /// container and returns the items as a slice.
+    /// assumes the entities are continuous, use only is specific circumstances that you want to force sequential access
+    /// of items, and your are definitely sure about the layout, that matches the query
     member this.AsSpan(q:Entities) =
         if q.Count = 0 || count < q.Count then Span(items,0,0)
         else
@@ -451,7 +619,7 @@ module Components =
         if _span.Length = 0 then failwith "entities are not continuous at Components<T>"
         _span
 
-    /// returns the enties Slice for the type t' of Components 
+    /// returns the enties Slice for the type T' of Components 
     let entities (t':Type) =
         match components_table.ContainsKey t' with
         | true ->
@@ -1042,7 +1210,7 @@ module Entity =
     let private entities = System.Collections.Generic.Stack<Entity>()
     let private entity_names = System.Collections.Generic.Dictionary<Entity,string>()
     let private singletons = System.Collections.Generic.Dictionary<string,Entity>()
-    let mutable private last: Entity = 0x00u
+    let mutable private last: Entity = 0x01u
     let mutable refs_table = new Dictionary<Type,System.Collections.IDictionary>()
 
     let private get_ref<'T> () =
@@ -1123,6 +1291,13 @@ module Entity =
     let get<'T> (id:Entity) =
         let components = Components.get<'T>()
         components[id]
+
+    /// returns the Value of the Component of type 'T for a specific entity id
+    let tryGet<'T> (id:Entity) =
+        let components = Components.get<'T>()
+        if components.Contains(id) then 
+            ValueSome (components[id])
+        else ValueNone
 
     /// ckecks if an entity id has some type of Component
     let has<'T> (id:Entity) =

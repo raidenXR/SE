@@ -17,6 +17,7 @@ type Camera(position:Vector3, aspectRatio:float32) =
     let mutable yaw = -MathHelper.PiOver2
     let mutable fov = MathHelper.PiOver2
 
+    /// updates the front, right and up vectors of the Camera from the pitch and yaw vectors 
     let updateVectors() =
         front.X <- MathF.Cos(pitch) * MathF.Cos(yaw)
         front.Y <- MathF.Sin(pitch)

@@ -94,8 +94,7 @@ type OctreeBenchmarks() =
     [<Benchmark>]
     member this.MapClosestOctreeFlat() =
         for r in rs do
-            let idx = tree_flatten.MapTo(r)
-            match tree_flatten[idx].bounds with
+            match tree_flatten.MapTo(r).bounds with
             | OctreeFlatten.Bounds.Boundary -> ()
             | OctreeFlatten.Bounds.Internal -> ()
             | _ -> ()
@@ -190,7 +189,7 @@ type OctreeBenchmarks() =
 
     [<Benchmark>]
     member this.IterTreeFlattenParallel() =
-        tree_flatten.IterParallel (fun t ni ->
+        tree_flatten.IterParallel 4 (fun t ni ->
             let B = Components.get<bool>()
             let I = Components.get<int>()
             let F = Components.get<double>()

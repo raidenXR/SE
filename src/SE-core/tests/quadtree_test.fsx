@@ -3,13 +3,14 @@
 // #r "../bin/Release/net10.0/SE-core.dll"
 
 open SE
-open SE.Spatial
+// open SE.Spatial
 open SE.Core
 open System.Numerics
 open System
 open GridGeneration2D
 open Plotting
 open SkiaSharp
+open SE.Spatial.QuadtreeFlatten
 
 let get_pixels (N:int) (path:string) =
     let is_black (p:SKColor) =
@@ -52,12 +53,12 @@ let v_max = Vector2.One * 1000.f
 
 let quadtree =
     stencil1
-    |> Quadtree.ofStencil<double> N k v_min v_max
+    |> ofStencil<double> N k v_min v_max
 
-quadtree.Iter (fun u ->
-    match u with
-    | Quadtree.Internal & Quadtree.Leaf (_,v,_,_,_,_) -> v.Value <- ValueSome 0.0
-    | Quadtree.Boundary & Quadtree.Leaf (_,v,_,_,_,_) -> v.Value <- ValueSome (Random.Shared.NextDouble())
+quadtree.Iter (fun t ni ->
+    match t[ni].bounds with
+    | Bounds.Internal -> t[ni].value <- 0.0
+    | Bounds.Boundary -> t[ni].value <- (Random.Shared.NextDouble())
     | _ -> ()
 )
 
@@ -70,23 +71,24 @@ let quadtree' =
     //         stencil2[idx] <- if stencil1[idx] then false else stencil2[idx]
     stencil2.And(quadtree.Stencil.Not())
     // stencil2
-    |> Quadtree.ofStencil<double> N k v_min v_max
+    |> ofStencil<double> N k v_min v_max
 
 
-quadtree'.Iter (fun u ->
-    match u with
-    | (Quadtree.Internal | Quadtree.Boundary) & Quadtree.Leaf (_,v,_,_,_,_) -> v.Value <- ValueSome 0.0
+quadtree'.Iter (fun t ni ->
+    match t[ni].bounds with
+    | Bounds.Internal | Bounds.Boundary -> t[ni].value <- 0.0
     | _ -> ()
 )
 
 let mutable mapped_count = 0
 
-quadtree'.Iter (fun u ->
-    match u with
-    | (Quadtree.Boundary | Quadtree.Internal) & Quadtree.Leaf (_,v1,_,_,_,_) ->
-        match quadtree.MapTo(Quadtree.center u) with
-        | Quadtree.Leaf (_,v2,_,_,_,_) ->
-            v1.Value <- v2.Value
+quadtree'.Iter (fun t ni ->
+    match t[ni].bounds with
+    | Bounds.Boundary | Bounds.Internal ->
+        let v = quadtree.MapTo(t[ni].Center)
+        match v.flag with
+        | Flag.Leaf ->
+            t[ni].value <- v.value
             mapped_count <- mapped_count + 1
             // printfn "mapped"
         | _ -> ()
@@ -100,8 +102,9 @@ printfn "mapped_count: %d" mapped_count
 
 let sb =
     let sb= System.Text.StringBuilder(1024*1024)
-    Quadtree.write_rects_to_sb quadtree.Root sb
-    sb
+    quadtree.WriteRects(sb)
+    // Quadtree.write_rects_to_sb quadtree.Root sb
+    // sb
 
 // let pts = quadtree'.AsPoints()
 // let cls = quadtree'.GetValues()

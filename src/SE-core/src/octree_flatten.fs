@@ -98,10 +98,11 @@ module OctreeFlatten =
     /// Marching rays - lines alogorithm to fill the rest of the BitArray after initializing the bounds
     /// of the geometry.
     let fill_scanlines N L (v_min:Vector3) (v_max:Vector3) (vertices:Span<float32>) (indices:Span<uint>) (bits:BitArray) =
-        let dx = (v_max.X - v_min.X) / float32 N
-        let dy = (v_max.Y - v_min.Y) / float32 N
-        let dz = (v_max.Z - v_min.Z) / float32 N
-        let dr = Vector3(dx,dy,dz)
+        // let dx = (v_max.X - v_min.X) / float32 N
+        // let dy = (v_max.Y - v_min.Y) / float32 N
+        // let dz = (v_max.Z - v_min.Z) / float32 N
+        // let dr = Vector3(dx,dy,dz)
+        let dr = (v_max - v_min) / float32 N
         let R = dr.Length()
         let center = GridGeneration3D.center
 
@@ -149,13 +150,15 @@ module OctreeFlatten =
 
 
     type Octree<'T>(N: int, k: int, v_min: Vector3, v_max: Vector3) =
-        let mutable nodes = Array.zeroCreate<Node<'T>>(N * N * 8)
         let c_idx_pool = System.Collections.Generic.Stack<int>(N)
+        let cached_node = new ThreadLocal<int>()
+        let n' = log10 (float N) / log10 2. |> ceil |> int |> byte
+        let dr = (v_max - v_min) / float32(N)
+
+        let mutable nodes = Array.zeroCreate<Node<'T>>(N * N * 8)
         let mutable capacity = N * N * 8
         let mutable count = 0
-        let mutable cached_node = new ThreadLocal<int>()
         let mutable stencil: BitArray = null
-        let n' = log10 (float N) / log10 2. |> ceil |> int |> byte
 
         /// returns the number of exponent to match the desired resolution
         let rec dd v _n = if _n < n' then dd (v/2.f) (_n + 1uy) else v
@@ -644,28 +647,35 @@ module OctreeFlatten =
 
                 | Flag.Leaf ->
                     let c = n.Center
-                    let dx = (n.v_max - n.v_min).X / 2.f
-                    let dy = (n.v_max - n.v_min).Y / 2.f
-                    let dz = (n.v_max - n.v_min).Z / 2.f
-                    let dx' = float32 (sign i) * (dx * 1.125f)
-                    let dy' = float32 (sign j) * (dy * 1.125f)
-                    let dz' = float32 (sign k) * (dz * 1.125f)
-                    let dv = Vector3(dx', dy', dz')
+                    let v = ((n.v_max - n.v_min) + dr) / 2.f
+                    let dx = float32 (sign i) * (v.X)
+                    let dy = float32 (sign j) * (v.Y)
+                    let dz = float32 (sign k) * (v.Z)
+                    let dv = Vector3(dx,dy,dz)
+                    traverse_retain (c + dv) ni
+                    // let c = n.Center
+                    // let dx = (n.v_max - n.v_min).X / 2.f
+                    // let dy = (n.v_max - n.v_min).Y / 2.f
+                    // let dz = (n.v_max - n.v_min).Z / 2.f
+                    // let dx' = float32 (sign i) * (dx * 1.125f)
+                    // let dy' = float32 (sign j) * (dy * 1.125f)
+                    // let dz' = float32 (sign k) * (dz * 1.125f)
+                    // let dv = Vector3(dx', dy', dz')
 
-                    let mutable v = c + dv
-                    let mutable I = abs i
-                    let mutable J = abs j
-                    let mutable K = abs k
+                    // let mutable v = c + dv
+                    // let mutable I = abs i
+                    // let mutable J = abs j
+                    // let mutable K = abs k
 
-                    while intersect v n.v_min n.v_max && (I > 0 || J > 0 || K > 0) do
-                        v <- v + dv
+                    // while intersect v n.v_min n.v_max && (I > 0 || J > 0 || K > 0) do
+                    //     v <- v + dv
 
-                        if not (intersect v n.v_min n.v_max) then
-                            I <- I - 1
-                            J <- J - 1
-                            K <- K - 1
+                    //     if not (intersect v n.v_min n.v_max) then
+                    //         I <- I - 1
+                    //         J <- J - 1
+                    //         K <- K - 1
 
-                    traverse_retain v ni
+                    // traverse_retain v ni
 
                 | Flag.Empty ->
                     failwith "run iterate on EMPTY node, failed"
@@ -860,14 +870,23 @@ module OctreeFlatten =
         /// all trees should be defined with the same bounding box.
         member this.Root = nodes[0]
 
+        // /// dx of resolution
+        // member this.dX = if nodes[0].flag = Flag.Node then dd (v_max.X - v_min.X) 0uy else failwith "Root MUST be Node"   
+        
+        // /// dy of resolution
+        // member this.dY = if nodes[0].flag = Flag.Node then dd (v_max.Y - v_min.Y) 0uy else failwith "Root MUST be Node"   
+        
+        // /// dz of resolution
+        // member this.dZ = if nodes[0].flag = Flag.Node then dd (v_max.Z - v_min.Z) 0uy else failwith "Root MUST be Node"   
+
         /// dx of resolution
-        member this.dX = if nodes[0].flag = Flag.Node then dd (v_max.X - v_min.X) 0uy else failwith "Root MUST be Node"   
+        member this.dX = dr.X    
         
         /// dy of resolution
-        member this.dY = if nodes[0].flag = Flag.Node then dd (v_max.Y - v_min.Y) 0uy else failwith "Root MUST be Node"   
+        member this.dY = dr.Y    
         
         /// dz of resolution
-        member this.dZ = if nodes[0].flag = Flag.Node then dd (v_max.Z - v_min.Z) 0uy else failwith "Root MUST be Node"   
+        member this.dZ = dr.Z    
 
         /// iterates the neighbour node with its relative (i,j,k) index
         /// This indexer is meant to bridge the gap between structured grids indexing
@@ -944,6 +963,8 @@ module OctreeFlatten =
         /// a memory efficient manner.
         member this.Stencil with get() = stencil and set(value) = stencil <- value
 
+        member this.N = N
+
             
     /// Builds a Quadtree out of a filled stencil
     /// The values of the Leafs are undefined
@@ -985,5 +1006,10 @@ module OctreeFlatten =
             ofStencil<'T> N k v_min v_max bits        
         )
                     
+    /// copies the topology of the tree. Leaf nodes have default values
+    let copy (tree:Octree<'T>) =
+        let stencil_copy = BitArray(tree.Stencil)
+        ofStencil tree.Rank tree.TrimLevel tree.Vmin tree.Vmax stencil_copy
+
         
         

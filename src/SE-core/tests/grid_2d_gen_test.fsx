@@ -57,7 +57,7 @@ let get_pixels (N':int) (path:string) =
     
 
 let N' = 100
-let k = 4
+let k = 2
 
 
 // let path = "domains/coordinates_dense.dat"
@@ -74,7 +74,7 @@ let k = 4
 // let tree = Quadtree.ofBoundaries<double> N 4 points
 
 // let path = "domains/random_domain.png"
-let path = "domains/hokkaido-cows_bw.png"
+let path = "keyframes_domain/cool_image_00.png"
 // let path = "domains/random_domain_3.png"
 let (_stencil,N,v_min,v_max) = get_pixels N' path
 let tree = ofStencil<double> N k v_min v_max _stencil
@@ -82,6 +82,7 @@ let tree = ofStencil<double> N k v_min v_max _stencil
 let pts = tree.AsPoints()
 let xs = pts |> Array.map (fun v -> double v.X)
 let ys = pts |> Array.map (fun v -> double v.Y)
+printfn "N: %d, k: %d" N k
 
 // let xx = points |> Array.map (fun v -> double v.X)
 // let yy = points |> Array.map (fun v -> double v.Y)

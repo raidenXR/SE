@@ -974,6 +974,19 @@ module Quadtree =
                 | Leaf (_,v,_,_,_,_) -> v.Value <- ValueSome value
                 | _ -> failwith "Item.get failed"         
 
+        member this.Item
+            with get (p:Vector2) =
+                cached_node <- traverse_retain p cached_node
+                match cached_node with
+                | Leaf (_,v,_,_,_,_) -> v.Value
+                | _ -> failwith "Item.get failed"
+
+            and set (p:Vector2) value =
+                cached_node <- traverse_retain p cached_node
+                match cached_node with
+                | Leaf (_,v,_,_,_,_) -> v.Value <- ValueSome value
+                | _ -> failwith "Item.get failed"         
+
                     
         member this.Item
             with get(i:int,j:int) =

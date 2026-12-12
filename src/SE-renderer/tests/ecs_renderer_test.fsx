@@ -59,7 +59,7 @@ type UpdateColors = struct end
 
 let path = System.Environment.GetCommandLineArgs()[2]
 let gltf = if path.Contains(".gltf") then Some (new GLTF.Deserializer(path)) else None
-let [<Literal>] N = 300
+let [<Literal>] N = 100
 let [<Literal>] k = 3
 let [<Literal>] L = 10
 
@@ -127,7 +127,8 @@ system OnLoad [] (fun _ ->
         match gltf with
         | _ when path.Contains(".txt") ->
             let (vertices,indices) = RGeometry.load_txt(path, 0.55f, 0.55f, 0.55f, 1.0f)
-            {vertices = NativeArray.ofArray vertices; L = 10; indices = NativeArray.ofArray indices}
+            // {vertices = NativeArray.ofArray vertices; L = 10; indices = NativeArray.ofArray indices}
+            new Mesh(NativeArray.ofArray vertices, NativeArray.ofArray indices, 10)
         | Some gltf -> gltf.ReadMesh(0)
         | None -> RGeometry.load_ply_unmanaged (path, 0.55f, 0.55f, 0.53f, 1.0f)
             
@@ -139,8 +140,8 @@ system OnLoad [] (fun _ ->
     // create particles
     let particles_len = octree.Value.GetCount()
     let particles_array = Array.zeroCreate<float32> (particles_len*7)
-    let c1 = colorbar[float32(Random.Shared.Next(10,90))]
-    let c2 = colorbar[float32(Random.Shared.Next(10,90))]
+    let c1 = colorbar[double(Random.Shared.Next(10,90))]
+    let c2 = colorbar[double(Random.Shared.Next(10,90))]
 
     let mutable i = 0
     octree.Value.IterParallel 1 (fun node ->
@@ -256,14 +257,14 @@ observer OnAdd [typeof<UpdateColors>] (fun q ->
 
     printfn "running oberser on add"
     
-    let v1 = float32 (Random.Shared.NextDouble())
-    let v2 = float32 (Random.Shared.NextDouble())
+    let v1 = Random.Shared.NextDouble()
+    let v2 = Random.Shared.NextDouble()
     // let c1 = Vector4(v1,v1,v1,1.f)
     // let c2 = Vector4(v2,v2,v2,1.f)
-    let c1 = colorbar[100.f * v1]
-    let c2 = colorbar[100.f * v2]
+    let c1 = colorbar[100. * v1]
+    let c2 = colorbar[100. * v2]
 
-    let c = colorbar[float32(Random.Shared.Next(0,100))]
+    let c = colorbar[double(Random.Shared.Next(0,100))]
 
     let vertices = Array.zeroCreate<float32> (7*octree.Value.GetCount())
         
