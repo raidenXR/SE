@@ -573,6 +573,17 @@ type Components<'T>(_ids:array<Entity>, _items:array<'T>) =
     /// clears the container, it simply zeros the contaner buffer. It does not destroy any entities ids
     member this.Clear() = clear ()
 
+    /// returns the range of two entities as a slice
+    member this.Range(e0:Entity, e1:Entity) =
+        let mutable a = -1
+        let mutable b = -1
+        if (contains e0 &a) && (contains e1 &b) then
+            let a' = min a b
+            let b' = max a b 
+            items.AsSpan(a', b' - a')
+        else
+            items.AsSpan(0,0)
+
     /// checks the first and last value of the query if matches the underlying segment of the
     /// container and returns the items as a slice.
     /// assumes the entities are continuous, use only is specific circumstances that you want to force sequential access
@@ -610,9 +621,19 @@ module Components =
         else
             components_table[typeof<'T>] :?> Components<'T>
 
+    /// function as a shortcut to Components.get<T>.Entries
+    let span<'T> () =
+        let _components = get<'T>()
+        _components.Entries
+
+    /// function as a shortcut to Components.get<T>.Range
+    let range<'T> e0 e1 = 
+        let _components = get<'T>()
+        _components.Range(e0, e1)
+
     /// function as a shortcut to Components.get<T>.AsSpan (entities)
     /// Ensures that entities are continuous at entries
-    let span<'T> (entities:Entities) =
+    let slice<'T> (entities:Entities) =
         let _components = get<'T>()
         let _span = _components.AsSpan(entities)
         if _components.Count = 0 then failwith "components.Count is empty (= 0)"
@@ -1210,7 +1231,8 @@ module Entity =
     let private entities = System.Collections.Generic.Stack<Entity>()
     let private entity_names = System.Collections.Generic.Dictionary<Entity,string>()
     let private singletons = System.Collections.Generic.Dictionary<string,Entity>()
-    let mutable private last: Entity = 0x01u
+    let mutable private last: Entity = 0x00u
+    // let mutable private last: Entity = 0x01u
     let mutable refs_table = new Dictionary<Type,System.Collections.IDictionary>()
 
     let private get_ref<'T> () =
@@ -1375,7 +1397,11 @@ module Entity =
 module FnDecls =
     let entity = Entity.create
     let singleton = Entity.singleton
-    let set = Entity.set
+    let add<'T> = Entity.add<'T>
+    let set<'T> (v:'T) e = Entity.set v e
+    let get<'T> = Entity.get<'T>
+    let has<'T> = Entity.has<'T>
+    let tryGet<'T> = Entity.tryGet<'T>
     let entity_tagged (str:string) = Entity.create () |> Entity.tag str
     let system = Systems.add
     let observer = Observers.create
@@ -1384,8 +1410,9 @@ module FnDecls =
     let task_new (fn:unit -> unit) = Task.Factory.StartNew(fn)
     let wait_all (tasks:Task[]) = Task.WaitAll(tasks)
     
-    let inline parallel_for (ids:Entities) ([<InlineIfLambda>] fn: Entity -> unit) =
-        Parallel.For(0, ids.Count, (fun i -> fn ids[i]))
+    let inline parallel_for (num_threads:int) (ids:Entities) ([<InlineIfLambda>] fn: Entity -> unit) =
+        let options = Tasks.ParallelOptions(MaxDegreeOfParallelism = num_threads)
+        Tasks.Parallel.For(0, ids.Count, options, (fun i -> fn ids[i]))
         |> ignore
 
     let prefab1  (a:'T) e = e |> set a

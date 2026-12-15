@@ -95,7 +95,7 @@ type Benchmarks() =
     
     [<Benchmark>]
     member this.contains_random_access () =
-        let components = Components.get<float>()
+        let components = Components.get<TemperaturT>()
         // let idx = Random.Shared.Next(components.Count)
         // let e  = components.Entities[idx]        
         for e in ids do
@@ -108,6 +108,23 @@ type Benchmarks() =
         // let e  = components.Entities[idx]        
         for e in ids do
             components[e] |> ignore        
+
+    [<Benchmark>]
+    member this.has_random_access () =
+        for e in ids do
+            Entity.has<TemperaturT> e |> ignore        
+
+    [<Benchmark>]
+    member this.get_random_access () =
+        for e in ids do
+            Entity.get<TemperaturT> e |> ignore        
+
+    [<Benchmark>]
+    member this.tryGet_random_access () =
+        for e in ids do
+            match Entity.tryGet<TemperaturT> e with
+            | ValueSome t -> t |> ignore
+            | ValueNone -> ()
 
     [<Benchmark>]
     member this.relation_has_out () =

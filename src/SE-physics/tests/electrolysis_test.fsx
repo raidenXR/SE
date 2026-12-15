@@ -68,7 +68,8 @@ let sw =
     System.Diagnostics.Stopwatch()
 
 let path =
-    "../../../resources/models/cell.gltf"
+    // "../../../resources/models/cell.gltf"
+    "../../../resources/models/cell_clone_exploded.gltf"
 
 let mutable update_count = 0
 let mutable update_bool = false
@@ -90,7 +91,7 @@ let scale =
       
 let mesh_names = ResizeArray<string>()
 
-let colorbars = Map[
+let colorbars = Map [
     Colormap.Hot, new Colorbar(Colormap.Hot, 0., 100.)
     Colormap.Jet, new Colorbar(Colormap.Jet, 280., 630.)
     Colormap.Winter, new Colorbar(Colormap.Winter, 0., 100.)
@@ -209,6 +210,7 @@ system OnLoad [] (fun _ ->
         
     printfn "v_min: %A" v_min
     printfn "v_max: %A" v_max
+    printfn "meshes.count: %d" meshes.Length
 
     // Fix the Electrolyte Control Volume
     let electrolyte_tree = trees[2]

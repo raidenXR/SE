@@ -10,7 +10,16 @@ open SE.Physics
 open SE.Physics.Solver
 open SE.Physics.Print
 
-// Run only after all Put calls have finished. Geometry remains frozen afterwards.
+
+T <- Solver.T + 50.<K>
+cathodeMetalPotential <- -2.85<V>
+anodeMetalPotential <- 2.65<V>
+cathodeStandardPotential <- -2.828<V>
+anodeStandardPotential <- 2.401<V>
+
+
+// Run only after all geometry has been inserted. This creates fresh ECS
+// state for the final leaves and validates the resulting topology.
 let initializeTree (tree: Octree<Entity>) =
     tree.Iter (fun t i ->
         let u = t[i]
@@ -23,15 +32,15 @@ let initializeTree (tree: Octree<Entity>) =
 
         if u.v_min.Z = tree.Root.v_min.Z then
             e |> set Anode |> set (emptyBubble ()) |> ignore
-            
+        
         if u.v_max.Z = tree.Root.v_max.Z then
             e |> set Cathode |> set (emptyBubble ()) |> ignore
-            
+        
         t[i].value <- e
     )
     Solver.validateState tree
 
-let n = 64
+let n = 128
 let extent = 20.f
 let mesh = Octree<Entity>(n/2, 2, Vector3.Zero, extent*Vector3.One)
 let next = Octree<Entity>(n/2, 2, Vector3.Zero, extent*Vector3.One)
@@ -51,9 +60,8 @@ initializeTree next
 mesh.AssignFlags()
 next.AssignFlags()
 
-printfn "mesh.count: %d" (mesh.GetCount())
-printfn "next.count: %d" (next.GetCount())
-Print.header mesh next
+// printfn "mesh.count: %d" (mesh.GetCount())
+// printfn "next.count: %d" (next.GetCount())
 
 let rng = Random 42
 let dt = 1.0<s>
@@ -62,10 +70,19 @@ let mutable current, destination = mesh, next
 let initialDissolved, initialAttached, initialDetached = gasInventory H2 current
 let initialH2 = initialDissolved + initialAttached + initialDetached
 
+// #time
+let sw = System.Diagnostics.Stopwatch.StartNew()
+sw.Restart()
+
+printfn "potentials:"
+printfn "cathode: %g<V>, standard: %g<V>" (cathodeMetalPotential) (cathodeStandardPotential)
+printfn "anode: %g<V>, standard: %g<V>" (anodeMetalPotential) (anodeStandardPotential)
+Print.header mesh next
+
 for iteration in 1..3600 do
     SolvePotential current |> ignore
     Step dt T updateReactionRates current destination
-    advanceBubbles rng dt current destination
+    advanceBubbles dt current destination
 
     let previous = current
     current <- destination
@@ -84,7 +101,9 @@ for iteration in 1..3600 do
 let anodeCurrent, cathodeCurrent = SolvePotential current
 printfn "Final currents: anode %.4g mA, cathode %.4g mA"
     (1e3* float anodeCurrent) (1e3* float cathodeCurrent)
+// #time
+
+printfn "timelapse: %A" (sw.Elapsed)
 
 // The low illustrative j0 and saturation thresholds normally give no nucleation
 // in this very short run. Do not expect visible coverage after just 0.14 seconds.
-

@@ -6,13 +6,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="Program.fs" />
+    <!-- Compile Include="Program.fs" /-->
+    <Compile Include="example.fs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\SE-core\SE-core.fsproj" />
     <ProjectReference Include="..\SE-renderer\SE-renderer.fsproj" />
     <ProjectReference Include="..\..\..\..\csharp\ImGui.NET_OpenTK_Sample\Dear ImGui Sample\Dear ImGui Sample.csproj" />
+    <ProjectReference Include="..\SE-physics\SE-physics.fsproj" />
   </ItemGroup>
 
   <ItemGroup>

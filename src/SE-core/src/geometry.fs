@@ -47,7 +47,7 @@ type Mesh =
         this.L * sizeof<float32>
 
     static member points n = 
-        new Mesh(NativeArray.create<float32> n, NativeArray.empty<uint32>(), 7)
+        new Mesh(NativeArray.create<float32> (n * 7), NativeArray.empty<uint32>(), 7)
 
 
 type [<Struct>] Triangle = {n0:Vector3; n1:Vector3; n2:Vector3}

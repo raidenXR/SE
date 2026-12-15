@@ -295,7 +295,7 @@ type Colorbar(colormap:Colormap, z_min:float, z_max:float) =
             colors[c + 3] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
 
             if m % 48 = 0 then 
-                label_vals[n] <- (float32 value) * (zmax - zmin) + zmin
+                label_vals[n] <- (float32 value) * abs((zmax - zmin) + zmin)
                 label_pts[n+0] <-  SKPoint(w * (x + dx + 0.01f), h * (1f - y))
                 tick_pts[j + 0] <- SKPoint(w * (x + dx + 0.00f), h * (1f - y) - 9f)
                 tick_pts[j + 1] <- SKPoint(w * (x + dx + 0.01f), h * (1f - y) - 9f)
@@ -355,7 +355,7 @@ type Colorbar(colormap:Colormap, z_min:float, z_max:float) =
             colors[c + 3] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
 
             if m % 48 = 0 then 
-                label_vals[n] <- (float32 value) * (zmax - zmin) + zmin
+                label_vals[n] <- (float32 value) * abs((zmax - zmin) + zmin)
                 label_pts[n+0] <-  SKPoint(w * (x + dx + 0.05f), h * (1f - y))
                 tick_pts[j + 0] <- SKPoint(w * (x + dx + 0.00f), h * (1f - y) - 9f)
                 tick_pts[j + 1] <- SKPoint(w * (x + dx + 0.05f), h * (1f - y) - 9f)
