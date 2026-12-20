@@ -388,16 +388,24 @@ module Texture =
         GL.DeleteVertexArray(vao)
         GL.DeleteBuffer(vbo)
         GL.DeleteTexture(txt)
+        
+    /// updates an existing texture, with drawing on the underlying canvas
+    let update (TXT1(_, _, txt)) (bmp:SKBitmap) =
+        let w = bmp.Width
+        let h = bmp.Height
+        GL.BindTexture(TextureTarget.Texture2D, txt)
+        GL.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, w, h, PixelFormat.Rgba, PixelType.UnsignedByte, bmp.GetPixels())
+        GL.BindTexture(TextureTarget.Texture2D, 0)
 
     /// updates an existing texture, with a new string value
-    let update (TXT1(vao,vbo,txt)) (str:string) =
+    let update_string (TXT1(vao,vbo,txt)) (str:string) =
         let w = imageinfo.Width
         let h = imageinfo.Height
         // canvas.Clear(SKColors.Transparent)
         canvas.Clear(SKColors.Gray.WithAlpha(80uy))
         canvas.DrawText(str,50f,50f,paint)
         GL.BindTexture(TextureTarget.Texture2D, txt)
-        GL.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, w, h, PixelFormat.Rgba, PixelType.UnsignedByte, bitmap.GetPixels());
+        GL.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, w, h, PixelFormat.Rgba, PixelType.UnsignedByte, bitmap.GetPixels())
         GL.BindTexture(TextureTarget.Texture2D, 0)
         
     

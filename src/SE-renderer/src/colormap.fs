@@ -217,6 +217,56 @@ type Colorbar(colormap:Colormap, z_min:float, z_max:float) =
         TextSize = 16f
     )
 
+    let layout_fn () =
+        let transform = Matrix3x2.CreateTranslation(-0.9f, -0.9f) * Matrix3x2.CreateScale(0.9f, 0.9f)
+        let pos = Vector2.Transform(Vector2.One, transform)
+        let x = pos.X
+        let dx = 0.16f
+        // let mutable y = 20.f
+        let mutable y = pos.Y
+        let mutable dy = (1f / 64f)
+        let mutable value = 0f
+
+        let mutable n = 0
+        let mutable j = 0
+        let mutable i = 0
+        let mutable c = 0
+        let mutable m = 0
+        while m < vertices.Length do
+            vertices[m + 0] <- SKPoint(w * x, h * (1f - y))
+            vertices[m + 1] <- SKPoint(w * (x + dx), h * (1f - y))
+            vertices[m + 2] <- SKPoint(w * (x + dx), h * (1f - y - dy))
+            vertices[m + 3] <- SKPoint(w * x, h * (1f - y - dy))
+
+            indices[i + 0] <- uint16 (m + 0)
+            indices[i + 1] <- uint16 (m + 1)
+            indices[i + 2] <- uint16 (m + 3)
+            indices[i + 3] <- uint16 (m + 3)
+            indices[i + 4] <- uint16 (m + 1)
+            indices[i + 5] <- uint16 (m + 2)
+
+            colors[c + 0] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
+            colors[c + 1] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
+            colors[c + 2] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
+            colors[c + 3] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
+
+            if m % 48 = 0 then 
+                label_vals[n] <- (float32 value) * abs((zmax - zmin) + zmin)
+                // label_vals[n] <- zmin + value * (zmax - zmin)
+                label_pts[n+0] <-  SKPoint(w * (x + dx + 0.05f), h * (1f - y))
+                tick_pts[j + 0] <- SKPoint(w * (x + dx + 0.00f), h * (1f - y) - 9f)
+                tick_pts[j + 1] <- SKPoint(w * (x + dx + 0.05f), h * (1f - y) - 9f)
+                n <- n + 1
+                j <- j + 2
+            
+            value <- value + dy
+            y <- y + (dy / 2f)
+            
+            m <- m + 4
+            i <- i + 6
+            c <- c + 4
+        label_pts_slice <- Memory<SKPoint>(label_pts, 0, n)
+
     interface IDisposable with
         member this.Dispose() =
             if not is_disposed then
@@ -261,55 +311,6 @@ type Colorbar(colormap:Colormap, z_min:float, z_max:float) =
                 Vector4(1.f, 1.f, 1.f, 1.f)
     
 
-    /// updates the vertices and indices of the colorbar texture to adapt to dynamic values
-    member x.Update () =
-        let transform = Matrix3x2.CreateTranslation(0.7f, 0.0f) * Matrix3x2.CreateScale(0.5f, 0.5f)
-        let pos = Vector2.Transform(Vector2(1.0f, 0.5f), transform)
-        let x = pos.X
-        let dx = 0.01f
-        let mutable y = pos.Y
-        let mutable dy = (1f / 64f)
-        let mutable value = 0f
-
-        let mutable n = 0
-        let mutable j = 0
-        let mutable i = 0
-        let mutable c = 0
-        let mutable m = 0
-        while m < vertices.Length do
-            vertices[m + 0] <- SKPoint(w * x, h * (1f - y))
-            vertices[m + 1] <- SKPoint(w * (x + dx), h * (1f - y))
-            vertices[m + 2] <- SKPoint(w * (x + dx), h * (1f - y - dy))
-            vertices[m + 3] <- SKPoint(w * x, h * (1f - y - dy))
-
-            indices[i + 0] <- uint16 (m + 0)
-            indices[i + 1] <- uint16 (m + 1)
-            indices[i + 2] <- uint16 (m + 3)
-            indices[i + 3] <- uint16 (m + 3)
-            indices[i + 4] <- uint16 (m + 1)
-            indices[i + 5] <- uint16 (m + 2)
-
-            colors[c + 0] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
-            colors[c + 1] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
-            colors[c + 2] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
-            colors[c + 3] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
-
-            if m % 48 = 0 then 
-                label_vals[n] <- (float32 value) * abs((zmax - zmin) + zmin)
-                label_pts[n+0] <-  SKPoint(w * (x + dx + 0.01f), h * (1f - y))
-                tick_pts[j + 0] <- SKPoint(w * (x + dx + 0.00f), h * (1f - y) - 9f)
-                tick_pts[j + 1] <- SKPoint(w * (x + dx + 0.01f), h * (1f - y) - 9f)
-                n <- n + 1
-                j <- j + 2
-            
-            value <- value + dy
-            y <- y + (dy / 2f)
-            
-            m <- m + 4
-            i <- i + 6
-            c <- c + 4
-        label_pts_slice <- Memory<SKPoint>(label_pts, 0, n)
-
 
     /// draws the Colorbar texture to an SKCanvas
     member this.Draw(canvas:SKCanvas) =
@@ -319,14 +320,13 @@ type Colorbar(colormap:Colormap, z_min:float, z_max:float) =
         for i in 0..slice.Length - 1 do
         canvas.DrawText(label_vals[i].ToString("N3"), slice[i].X, slice[i].Y, paint)
 
-
-    /// draws the Colorbar as an OpenGL - OpenTK texture
-    member this.AsTexture (X,Y,w:float32, h:float32) =
+    /// updates the vertices and indices of the colorbar texture to adapt to dynamic values
+    member this.Update (txt:Texture) =
         let transform = Matrix3x2.CreateTranslation(-0.9f, -0.9f) * Matrix3x2.CreateScale(0.9f, 0.9f)
         let pos = Vector2.Transform(Vector2.One, transform)
         let x = pos.X
         let dx = 0.16f
-        // let mutable y = 20.f
+        let mutable y = 20.f
         let mutable y = pos.Y
         let mutable dy = (1f / 64f)
         let mutable value = 0f
@@ -356,6 +356,7 @@ type Colorbar(colormap:Colormap, z_min:float, z_max:float) =
 
             if m % 48 = 0 then 
                 label_vals[n] <- (float32 value) * abs((zmax - zmin) + zmin)
+                // label_vals[n] <- zmin + value * (zmax - zmin)
                 label_pts[n+0] <-  SKPoint(w * (x + dx + 0.05f), h * (1f - y))
                 tick_pts[j + 0] <- SKPoint(w * (x + dx + 0.00f), h * (1f - y) - 9f)
                 tick_pts[j + 1] <- SKPoint(w * (x + dx + 0.05f), h * (1f - y) - 9f)
@@ -369,6 +370,78 @@ type Colorbar(colormap:Colormap, z_min:float, z_max:float) =
             i <- i + 6
             c <- c + 4
         label_pts_slice <- Memory<SKPoint>(label_pts, 0, n)
+        
+        // layout_fn ()
+        
+        let imageinfo = new SKImageInfo(int w, int h, SKColorType.Rgba8888, SKAlphaType.Premul)
+        use bitmap = new SKBitmap(imageinfo)
+        // use font = new SKFont()
+        use canvas = new SKCanvas(bitmap)
+
+        // canvas.Clear(SKColors.Transparent)
+        canvas.Clear(SKColors.Gray.WithAlpha(80uy))
+        paint.Color <- SKColors.GhostWhite
+        this.Draw(canvas)
+        paint.Style <- SKPaintStyle.Stroke
+        canvas.DrawRect(SKRect(x*w, h*(1.f-pos.Y), (x+dx)*w, (1.f-y-dy/2.f)*h), paint)
+        paint.Color <- SKColors.Black
+        paint.Style <- SKPaintStyle.StrokeAndFill
+        // Texture.create bitmap 0.7f -0.7f 0.3f 1.8f
+        Texture.update txt bitmap
+
+
+    /// draws the Colorbar as an OpenGL - OpenTK texture
+    member this.AsTexture (X,Y,w:float32, h:float32) =
+        let transform = Matrix3x2.CreateTranslation(-0.9f, -0.9f) * Matrix3x2.CreateScale(0.9f, 0.9f)
+        let pos = Vector2.Transform(Vector2.One, transform)
+        let x = pos.X
+        let dx = 0.16f
+        let mutable y = 20.f
+        let mutable y = pos.Y
+        let mutable dy = (1f / 64f)
+        let mutable value = 0f
+
+        let mutable n = 0
+        let mutable j = 0
+        let mutable i = 0
+        let mutable c = 0
+        let mutable m = 0
+        while m < vertices.Length do
+            vertices[m + 0] <- SKPoint(w * x, h * (1f - y))
+            vertices[m + 1] <- SKPoint(w * (x + dx), h * (1f - y))
+            vertices[m + 2] <- SKPoint(w * (x + dx), h * (1f - y - dy))
+            vertices[m + 3] <- SKPoint(w * x, h * (1f - y - dy))
+
+            indices[i + 0] <- uint16 (m + 0)
+            indices[i + 1] <- uint16 (m + 1)
+            indices[i + 2] <- uint16 (m + 3)
+            indices[i + 3] <- uint16 (m + 3)
+            indices[i + 4] <- uint16 (m + 1)
+            indices[i + 5] <- uint16 (m + 2)
+
+            colors[c + 0] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
+            colors[c + 1] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
+            colors[c + 2] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
+            colors[c + 3] <- colormap[int ((float32 (Colormaps.MAP_SIZE - 1)) * value)]
+
+            if m % 48 = 0 then 
+                label_vals[n] <- (float32 value) * abs((zmax - zmin) + zmin)
+                // label_vals[n] <- zmin + value * (zmax - zmin)
+                label_pts[n+0] <-  SKPoint(w * (x + dx + 0.05f), h * (1f - y))
+                tick_pts[j + 0] <- SKPoint(w * (x + dx + 0.00f), h * (1f - y) - 9f)
+                tick_pts[j + 1] <- SKPoint(w * (x + dx + 0.05f), h * (1f - y) - 9f)
+                n <- n + 1
+                j <- j + 2
+            
+            value <- value + dy
+            y <- y + (dy / 2f)
+            
+            m <- m + 4
+            i <- i + 6
+            c <- c + 4
+        label_pts_slice <- Memory<SKPoint>(label_pts, 0, n)
+        
+        // layout_fn ()
         
         let imageinfo = new SKImageInfo(int w, int h, SKColorType.Rgba8888, SKAlphaType.Premul)
         use bitmap = new SKBitmap(imageinfo)

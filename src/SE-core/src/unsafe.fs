@@ -49,39 +49,51 @@ module UnsafeOps =
     let internal lobj = new Object()
     let internal pool = ResizeArray<Slice>()
     let internal ptrs = System.Collections.Generic.Dictionary<nativeint, int>()
+    // let internal ptrs = System.Collections.Concurrent.ConcurrentDictionary<nativeint, int>()
 
     let alloc<'T> n =
         lock lobj (fun _ ->
             let len = n * sizeof<'T> 
             let ptr = NativeMemory.AllocZeroed (unativeint len) 
-            ptrs.TryAdd(nint ptr, len)
+            match ptrs.TryAdd(nint ptr, len) with
+            | true -> ()
+            | false -> failwith "failed to add unmanaged memory pointer"
             ptr
-        )
+        )        
         
     let rent<'T> n =
         match pool.Count with
         | 0 -> alloc<'T> n
         | _ -> 
-            let mutable r = false
-            let mutable i = 0
-            while i < pool.Count && not r do
-                r <- pool[i].len >= n * sizeof<'T>
-                i <- i + if r then 0 else 1
-            if r then
-                let ptr = pool[i].ptr
-                pool.RemoveAt(i)
-                pool.Sort()
-                ptr.ToPointer()
-            else
-                alloc<'T> n
+            lock lobj (fun _ ->
+                let mutable r = false
+                let mutable i = 0
+                while i < pool.Count && not r do
+                    r <- pool[i].len >= n * sizeof<'T>
+                    i <- i + if r then 0 else 1
+                if r then
+                    let ptr = pool[i].ptr
+                    pool.RemoveAt(i)
+                    pool.Sort()
+                    ptr.ToPointer()
+                else
+                    let len = n * sizeof<'T> 
+                    let ptr = NativeMemory.AllocZeroed (unativeint len) 
+                    match ptrs.TryAdd(nint ptr, len) with
+                    | true -> ()
+                    | false -> failwith "failed to add unmanaged memory pointer"
+                    ptr
+            )
 
     let inline free ptr = NativeMemory.Free ptr
 
     let return' ptr =
-        let npt = nint ptr
-        let len = ptrs[npt]
-        pool.Add({ptr = npt; len = len})
-        pool.Sort()
+        lock lobj (fun _ ->
+            let npt = nint ptr
+            let len = ptrs[npt]
+            pool.Add({ptr = npt; len = len})
+            pool.Sort()
+        )
         
         
 type [<Struct>] narray<'T when 'T:unmanaged> =
@@ -121,6 +133,9 @@ type [<Struct>] narray<'T when 'T:unmanaged> =
 
     member this.AsSpan() = Span<'T>(this.ptr, this.len)
 
+    member this.Slice(a:int, len:int) =
+        new narray<'T>(~~((cast<'T> this.ptr) ++ a), len, this.is_pooled)
+
     member this.Item
         with [<MethodImpl(MethodImplOptions.AggressiveInlining)>] get (i:int) =
             let p = NativePtr.ofVoidPtr<'T> this.ptr
@@ -136,8 +151,11 @@ module NativeArray =
         new narray<'T>(alloc<'T> N, N, false)
 
     let delete (source:narray<'T>) =
-        if source.IsPooled then Console.WriteLine("WARNING: pooled narray<'T> is deleted")
-        NativeMemory.Free (source.Ptr)
+        if source.IsPooled then
+            // Console.WriteLine("WARNING: pooled narray<'T> is deleted")
+            source.Dispose()
+        else
+            NativeMemory.Free (source.Ptr)
 
     let rent<'T when 'T:unmanaged> (N:int) =
         new narray<'T>(rent<'T> N, N, true)
@@ -149,6 +167,9 @@ module NativeArray =
         let ptr = alloc<'T> n
         System.Buffer.MemoryCopy(~~pta, ptr, size, size)
         new narray<'T>(ptr, n, false)
+
+    let ofSpan<'T when 'T:unmanaged> (span:Span<'T>) =
+        new narray<'T>(~~(&&span[0]), span.Length, false)
 
     let ofSeq (source:seq<'T>) = 
         let n = Seq.length source

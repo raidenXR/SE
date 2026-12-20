@@ -10,7 +10,9 @@
     <!-- <Compile Include="src/physics.fs" /> -->
     <!-- <Compile Include="src/numerics.fs" /> -->
     <!-- <Compile Include="src/settings.fs" /> -->
-    <Compile Include="src/solver.fs" />
+    <!-- <Compile Include="src/solver.fs" /> -->
+    <!-- <Compile Include="src/solver_vectors.fs" /> -->
+    <Compile Include="src/solver_refactored.fs" />
     <Compile Include="src/solver_ecs.fs" />
     <Compile Include="src/visualization.fs" />
   </ItemGroup>

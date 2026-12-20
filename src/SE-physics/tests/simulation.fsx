@@ -1,9 +1,9 @@
-// #r "../bin/Debug/net10.0/SE-renderer.dll"
-// #r "../bin/Debug/net10.0/SE-core.dll"
-// #r "../bin/Debug/net10.0/SE-physics.dll"
-#r "../bin/Release/net10.0/SE-renderer.dll"
-#r "../bin/Release/net10.0/SE-core.dll"
-#r "../bin/Release/net10.0/SE-physics.dll"
+#r "../bin/Debug/net10.0/SE-renderer.dll"
+#r "../bin/Debug/net10.0/SE-core.dll"
+#r "../bin/Debug/net10.0/SE-physics.dll"
+// #r "../bin/Release/net10.0/SE-renderer.dll"
+// #r "../bin/Release/net10.0/SE-core.dll"
+// #r "../bin/Release/net10.0/SE-physics.dll"
 #r "nuget: OpenTK, 4.9.4"
 #r "nuget: SkiaSharp, 2.88.6"
 #r "nuget: ImGui.NET, 1.91.6.1"
@@ -36,52 +36,85 @@ open SE.ECS
 open SE.Spatial
 open SE.Spatial.OctreeFlatten
 open SE.Renderer
-open SE.Physics
-open SE.Physics.Solver
-open SE.Physics.Print
+open SE.Physics.ECS
+open SE.Physics.ECS.Solver
+open SE.Physics.ECS.Print
 open SE.Physics.Visualization
 open FSharp.Data.UnitSystems.SI.UnitSymbols
 
-let [<Literal>] N = 40
+let [<Literal>] N = 80
 let [<Literal>] L = 10
 let [<Literal>] k = 2
 
-// type [<Struct>] Enable = {is_enabled:bool}
-type Enable = bool
-type UpdateColors = struct end
-type IPoints = struct end
-type IBody = struct end
+type [<Struct>] Index = {idx:int}
 
-T <- T + 50.<K>
-cathodeMetalPotential <- -2.85<V>
+T <- 298.<K>
+cathodeMetalPotential <- -0.25<V>
+cathodeStandardPotential <- -0.8<V>
 anodeMetalPotential <- 2.65<V>
-cathodeStandardPotential <- -2.828<V>
-anodeStandardPotential <- 2.401<V>
+anodeStandardPotential <- 0.49<V>
+// a <- [|1.0; 1.0; 0.5; 0.5; 1.0|]
+// a <- [|1.0; 1.0; 0.5; 0.5; 1.0|]
+
+let [<Literal>] iterations = 500
+let [<Literal>] time_total = 5.0<s>
+let dt = time_total / double iterations
+
+// colorbars[Colormap.Jet].Bounds <- (1.f, 2.3f)
 
 // Run only after all geometry has been inserted. This creates fresh ECS
 // state for the final leaves and validates the resulting topology.
 let initializeTree (tree: Octree<Entity>) =
-    tree.Iter (fun t i ->
-        let u = t[i]
+    let mutable i = 0
+    tree.Iter (fun t ni ->
+        let u = t[ni]
         let e =
             entity()
             |> set {phi = 0.0<V>}
-            |> set {di = 1e-6<m^2/s>}
-            |> set {c = [|0.0<mol/L>; 0.0<mol/L>; 0.5<mol/L>; 0.5<mol/L>; 55.6<mol/L>|]}
-            |> set {r = Array.zeroCreate<double<mol/(L s)>> Species}
+            |> set {di = 1e-9<m^2/s>}
+            |> set {v_min = u.v_min; v_max = u.v_max}
+            |> set {Index.idx = i}
 
-        if u.v_min.Z = tree.Root.v_min.Z then
+        if u.v_min.Y = tree.Root.v_min.Y then
             e |> set Anode |> set (emptyBubble ()) |> ignore
         
-        if u.v_max.Z = tree.Root.v_max.Z then
+        if u.v_max.Y = tree.Root.v_max.Y then
             e |> set Cathode |> set (emptyBubble ()) |> ignore
+
+        i <- i + 1
         
         t[i].value <- e
     )
-    validateState tree
+
+    let (entities, nodes, litres, faces) =  frozenLeaves tree
+    let frozen_leaves = {Entities = Entities(entities); Nodes = nodes; Litres = litres; Faces = faces}
+
+    let concentrations = [|
+        Array.create entities.Length 0.0<mol/L>
+        Array.create entities.Length 0.0<mol/L>
+        Array.create entities.Length 0.5<mol/L>
+        Array.create entities.Length 0.5<mol/L>
+        Array.create entities.Length 55.6<mol/L>
+    |]
+
+    let rates = [|
+        Array.create entities.Length 0.0<mol/(L s)>
+        Array.create entities.Length 0.0<mol/(L s)>
+        Array.create entities.Length 0.0<mol/(L s)>
+        Array.create entities.Length 0.0<mol/(L s)>
+        Array.create entities.Length 0.0<mol/(L s)>
+    |]
+
+    entity()
+    |> set tree
+    |> set frozenLeaves
+    |> set {c = concentrations}
+    |> set {r = rates}
+    |> ignore
+    // validateState tree
 
 let recolor<'T> conv e =
-    let colorbar = colormaps[Entity.get<Colormap> e]
+    let colorbar = colorbars[Entity.get<Colormap> e]
     let mesh = Entity.get<Mesh> e
     let tree = Entity.get<Octree<Entity>> e
     let T = Components.get<'T>()
@@ -91,8 +124,14 @@ let recolor<'T> conv e =
         let vertices = mesh.vertices.AsSpan()
         let nodes = tree.Nodes
         // printfn "vertices: %d, nodes: %d" (vertices.Length/7) (get<int> e)
-        let mutable phiMin = infinity
-        tree.Iter (fun t i -> phiMin <- min phiMin (conv T[t[i].value]))
+        let mutable phiMin = Double.MaxValue
+        let mutable phiMax = Double.MinValue
+        tree.Iter (fun t i ->
+            phiMin <- min phiMin (conv T[t[i].value])
+            phiMax <- max phiMax (conv T[t[i].value])
+        )
+        colorbar.Bounds <- (float32 phiMin, float32 phiMax)
+        
         let mutable i = 0
         for u in nodes do
             if u.flag = Flag.Leaf then
@@ -134,16 +173,9 @@ let recolor<'T> conv e =
 let path =
     "../../../resources/models/cylinder_cellFCStd.gltf"
 
-let matrix_transform =
-    let s = Matrix4x4.CreateScale(1.f)
-    let t = Matrix4x4.CreateTranslation(0.055f, 0.055f, 0.055f)
-    t * s
-    
-
 let meshes =
     use gltf = new GLTF.Deserializer(path)
     gltf.ReadMeshesParallel()
-    |> Array.map (fun m -> RGeometry.tranform matrix_transform m)
 
 // let electrodes =
     // meshes[meshes.Length-8..]
@@ -175,6 +207,8 @@ next.AssignFlags()
 let mutable mesh_q = mesh.GetValues()
 let mutable next_q = next.GetValues()
 let mutable sw_dt = ""
+let mutable sw_dw_total = TimeSpan()
+let mutable sw_dw_total_str = ""
 printfn "next.count: %d, next.count: %d" (mesh.GetCount()) (next.GetCount())
 
 do
@@ -184,8 +218,8 @@ do
     
 
     
-let rng = Random 42
-let dt = 1.0<s>
+
+geometryScale <- 1.<m>
 let mutable time = 0.0<s>
 let mutable current, destination = mesh, next
 let initialDissolved, initialAttached, initialDetached = gasInventory H2 current
@@ -237,7 +271,14 @@ SE_UI.Shared.OnRender (fun _ ->
     ImGui.SetWindowFontScale(1.2f)
     ImGui.InputFloat3("pos:  ", &p) |> ignore
     ImGui.Text($"count: {update_count}")
-    ImGui.Text($"sw dt: {sw_dt}")
+    ImGui.Text($"timer dt:   {sw_dt}")
+    ImGui.Text($"total time: {sw_dw_total_str}")
+
+    let dissolved, attached, detached = gasInventory H2 current
+    let _, oxygenAttached, oxygenDetached = gasInventory O2 current
+    let total = dissolved+attached+detached
+    let netNormalVolume = normalGasVolume (total-initialH2)
+    ImGui.Text($"H2(gas) Total mL: {(formatPower(float netNormalVolume * 1000.))}")
     
     let mesh = Components.get<bool>().Entries
     let mesh_names = Components.get<string>().Entries
@@ -251,8 +292,17 @@ system OnLoad [] opengl_load  // load resources
 system OnValidate [] keybinds  // controls
 system OnExit [] release_resources  // clear all resources
 
-system PreRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<IBody>] (fun q -> redraw_bodies q)
-system PreRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<IPoints>] (fun q -> redraw_points q)
+system PreRender [typeof<Texture>] (fun q -> 
+    let t = Components.get<Texture>()
+    let shader = Shaders.get("t_shader")
+
+    for e in q do
+        if Entity.has<UpdateColors> e then
+            colorbars[Colormap.Jet].Update t[e]
+            e |> Entity.remove<UpdateColors> |> ignore        
+)
+system PreRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<IBody>] redraw_bodies
+system PreRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<IPoints>] redraw_points
 
 system OnRender [] render_ui
 system OnRender [typeof<Texture>] render_textures
@@ -263,13 +313,13 @@ system PostRender [] swap_buffers
 
 system OnLoad [] (fun _ ->
     let wnd = SE_Window.Shared
-    colormaps[Colormap.Jet].Bounds <- (-3.f, 3.f)
-    colormaps[Colormap.Gray].Bounds <- (-3.f, 3.f)
+    colorbars[Colormap.Jet].Bounds <- (-3.f, 3.f)
+    colorbars[Colormap.Gray].Bounds <- (-3.f, 3.f)
     
     let e = singleton "electrolyte"
             |> fluid |> visual VT2 (Mesh.points(mesh.GetCount())) |> set tree |> set (tree.GetCount()) |> set Colormap.Jet
 
-    recolor (fun p -> double p.phi) e
+    recolor<Phi> (fun p -> float p.phi) e
     VertexBuffer.update (get<VertexBuffer> e) (get<Mesh> e)          
 
     singleton "anode"
@@ -280,8 +330,8 @@ system OnLoad [] (fun _ ->
     |> solid |> visual VT1 meshes[2] |> set Colormap.Gray
     |> ignore
 
-    entity() |> set (colormaps[Colormap.Jet].AsTexture(0.8f, 0.0f, 120.f, 460.f)) |> ignore
-    entity() |> set (colormaps[Colormap.Gray].AsTexture(0.8f, -0.8f, 120.f, 460.f)) |> ignore    
+    singleton "jet" |> set (colorbars[Colormap.Jet].AsTexture(0.8f, 0.0f, 120.f, 460.f)) |> ignore
+    // entity() |> set (colormaps[Colormap.Gray].AsTexture(0.8f, -0.8f, 120.f, 460.f)) |> ignore    
 
     let p = tree.Root.Center    
     let wnd = SE_Window.Shared
@@ -295,15 +345,11 @@ system OnLoad [] (fun _ ->
 
     let p = v_min + (v_max - v_min) / 2.f
     wnd.Camera.Position <- OpenTK.Mathematics.Vector3(p.X, p.Y, p.Z)
-
-    // sw.Stop()
-    // printfn "create_trees: %d ms" (sw.Elapsed.Milliseconds)
-
 )
 
 
 system PostLoad [] (fun _ ->
-    printfn "Ri.count: %d" (Components.get<Ri>().Count)
+    printfn "Ri.count: %d" (Components.get<Rates>().Count)
     printfn "Di.count: %d" (Components.get<Di>().Count)
     printfn "Phi.count: %d" (Components.get<Phi>().Count)
 
@@ -319,8 +365,17 @@ system PostLoad [] (fun _ ->
         i <- i + 1        
 )
 
-let [<Literal>] iterations = 360
 let mutable header = true
+
+
+let header_p (mesh:Octree<Entity>) (next:Octree<Entity>) =
+    printfn "tree_t leaves: %d; tree_t+1 leaves: %d" (mesh.GetCount()) (next.GetCount())
+    printfn "Gas amounts are in mol; H2 net volume is in litres at %g°C and %gatm." (Solver.T-273.15<K>) (Solver.P/101325.0<Pa>)
+    printfn "%12s | %16s | %16s | %16s | %16s | %16s | %16s | %16s"
+        "Time (s)" "H2 dissolved" "H2 attached" "H2 detached" "H2 total (mol)"
+        "Anode current" "Cathode Current" "H2(gas) total L"
+    printfn "%s" (String.replicate 145 "-")
+
 
 system OnUpdate [] (fun _ ->
     if update_count > iterations then
@@ -331,54 +386,65 @@ system OnUpdate [] (fun _ ->
         update_bool <- false
         task_new (fun _ ->
             sw.Restart()
-            try
-                SolvePotential current |> ignore
-                printfn "potential solved"
-            with
-                | e -> printfn "solve_potential %s" e.Message
-            try
-                Step dt T updateReactionRates current destination
-                printfn "updated reactions rates"
-            with
-                | e -> printfn "update_reactions_rates: %s" e.Message
-            try
-                advanceBubbles dt current destination
-                printfn "advanced bubbles"
-            with
-                | e -> printfn "advance_bubbles: %s" e.Message
+
+            SolvePotential current |> ignore
+            Step dt T updateReactionRates current destination
+            // advanceBubbles dt current destination
 
             sw_dt <- string sw.Elapsed
+            sw_dw_total <- sw_dw_total + sw.Elapsed
+            sw_dw_total_str <- string sw_dw_total
             let previous = current
             current <- destination
             destination <- previous
             time <- time+dt
 
-
             if header then
-                Print.header mesh next
+                // Print.header mesh next
+                printfn "dt: %g, iterations: %d, timespan: %g<s>" dt iterations time_total
+                printfn "anode: %g, cathode: %g" anodeMetalPotential cathodeMetalPotential
+                header_p current destination
                 header <- false
                 
                 
             if iteration % 60 = 0 then
                 let dissolved, attached, detached = gasInventory H2 current
-                let _, oxygenAttached, oxygenDetached = gasInventory O2 current
+                // let _, oxygenAttached, oxygenDetached = gasInventory O2 current
                 let total = dissolved+attached+detached
                 let netNormalVolume = normalGasVolume (total-initialH2)
+                let anodeCurrent, cathodeCurrent = SolvePotential current
                 printfn "%12.3f | %16s | %16s | %16s | %16s | %16s | %16s | %16s"
-                    (float (time/60.)) (formatPower(float dissolved)) (formatPower(float attached)) (formatPower(float detached))
-                    (formatPower(float total)) (formatPower(float oxygenAttached)) (formatPower(float oxygenDetached)) (formatPower(float netNormalVolume))
+                    (float (time)) (formatPower(float dissolved)) (formatPower(float attached)) (formatPower(float detached))
+                    (formatPower(float total)) (formatPower(float anodeCurrent)) (formatPower(float cathodeCurrent)) (formatPower(float netNormalVolume))
             iteration <- iteration + 1
 
-            singleton "electrolyte" |> add<UpdateColors> |> recolor (fun p -> double p.phi)
+            singleton "electrolyte"
+            |> set current
+            |> add<UpdateColors>
+            |> recolor<Phi> (fun p -> float p.phi)
+
+            // singleton "jet"
+            // |> add<UpdateColors>
+            // |> ignore
+
             update_count <- update_count + 1
             update_bool <- true
         ) |> ignore        
 )
 
 system OnExit [] (fun _ ->
+    let dissolved, attached, detached = gasInventory H2 current
+    // let _, oxygenAttached, oxygenDetached = gasInventory O2 current
+    let total = dissolved+attached+detached
+    let netNormalVolume = normalGasVolume (total-initialH2)
+    let anodeCurrent, cathodeCurrent = SolvePotential current
+    printfn "%12.3f | %16s | %16s | %16s | %16s | %16s | %16s | %16s"
+        (float (time)) (formatPower(float dissolved)) (formatPower(float attached)) (formatPower(float detached))
+        (formatPower(float total)) (formatPower(float anodeCurrent)) (formatPower(float cathodeCurrent)) (formatPower(float netNormalVolume))
     let anodeCurrent, cathodeCurrent = SolvePotential current
     printfn "Final currents: anode %.4g mA, cathode %.4g mA"
         (1e3* float anodeCurrent) (1e3* float cathodeCurrent)
+    printfn "timelapse: %A" sw_dw_total_str
 )
 
 Systems.progress()

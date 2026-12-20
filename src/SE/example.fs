@@ -75,7 +75,7 @@ let initialH2 = initialDissolved + initialAttached + initialDetached
 let sw = System.Diagnostics.Stopwatch.StartNew()
 sw.Restart()
 
-for iteration in 1..(3600/6) do
+for iteration in 1..3600 do
     SolvePotential current |> ignore
     Step dt T updateReactionRates current destination
     advanceBubbles dt current destination

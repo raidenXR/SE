@@ -35,12 +35,12 @@ module Visualization =
     type IBody = struct end
     type ITree = struct end
 
-    let mutable colormaps = Map[
-        Colormap.Hot, new Colorbar(Colormap.Hot, 0., 100.)
-        Colormap.Jet, new Colorbar(Colormap.Jet, 280., 630.)
-        Colormap.Winter, new Colorbar(Colormap.Winter, 0., 100.)
-        Colormap.Gray, new Colorbar(Colormap.Gray, 0., 100.)
-        Colormap.Autumn, new Colorbar(Colormap.Autumn, 0., 100.)
+    let mutable colorbars = Map[
+        Colormap.Hot, new Colorbar(Colormap.Hot, 0., 1.)
+        Colormap.Jet, new Colorbar(Colormap.Jet, 0., 1.)
+        Colormap.Winter, new Colorbar(Colormap.Winter, 0., 1.)
+        Colormap.Gray, new Colorbar(Colormap.Gray, 0., 1.)
+        Colormap.Autumn, new Colorbar(Colormap.Autumn, 0., 1.)
     ]
     
     let [<Literal>] ss = "../../../resources/shaders/"
@@ -120,7 +120,7 @@ module Visualization =
         Shaders.unload()
         SE_Window.Shared.Dispose()
         SE_UI.Shared.OnClosed()
-        for pair in colormaps do
+        for pair in colorbars do
             pair.Value.Dispose()
 
 
@@ -145,6 +145,16 @@ module Visualization =
                 VertexBuffer.update_sliced vbuf[e] (Entity.get<int> e) mesh[e]        
                 e |> Entity.remove<UpdateColors> |> ignore        
 
+    
+    // let redraw_textures (q:Entities) =
+    //     let t = Components.get<Texture>()
+    //     let shader = Shaders.get("t_shader")
+
+    //     for e in q do
+    //         if Entity.has<UpdateColors> e then
+    //             Texture.update t[e] (fun c -> (get<Colorbar> e).Draw c)
+    //             e |> Entity.remove<UpdateColors> |> ignore        
+        
     
     let render_textures (q:Entities) =
         let t = Components.get<Texture>()
