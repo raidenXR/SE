@@ -192,7 +192,7 @@ type VertexBuffer =
 
 [<Struct>]
 type Texture =
-    | TXT1 of int * int * int
+    | TXT1 of int * int * int * float32 * float32
 
 
 module VertexBuffer =
@@ -318,6 +318,8 @@ module Texture =
     /// creates a new texture for OpenGL rendering, from a SKBitmap
     /// x,y, w,h are OpenGL coordinates [-1,1]
     let create (bmp:SKBitmap) x y w h =
+        // let w = float32 bmp.Width
+        // let h = float32 bmp.Height
         let vertices = [|
              x;   y;   0.0f; 1.0f;
              x+w; y;   1.0f; 1.0f;
@@ -356,7 +358,7 @@ module Texture =
         // Upload SkiaSharp pixels to OpenGL.
         GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, bmp.Width, bmp.Height, 0, PixelFormat.Rgba, PixelType.UnsignedByte, bmp.GetPixels())
         GL.BindTexture(TextureTarget.Texture2D, 0)
-        TXT1(vao, vbo, texture)
+        TXT1(vao, vbo, texture, w, h)
 
 
     /// renders a string as a SKTexture to OpenGl - OpenTK
@@ -372,7 +374,7 @@ module Texture =
 
 
     /// draw call for the texture
-    let draw (TXT1 (vao,vbo,texture)) (txt_shader:Shader) =
+    let draw (TXT1 (vao,vbo,texture,_,_)) (txt_shader:Shader) =
         txt_shader.Use()
 
         GL.ActiveTexture(TextureUnit.Texture0)
@@ -384,28 +386,26 @@ module Texture =
 
 
     /// frees resources for the alocated texture
-    let delete (TXT1(vao,vbo,txt)) = 
+    let delete (TXT1(vao,vbo,txt,_,_)) = 
         GL.DeleteVertexArray(vao)
         GL.DeleteBuffer(vbo)
         GL.DeleteTexture(txt)
         
     /// updates an existing texture, with drawing on the underlying canvas
-    let update (TXT1(_, _, txt)) (bmp:SKBitmap) =
-        let w = bmp.Width
-        let h = bmp.Height
+    let update (TXT1(_,_,txt,w,h)) (bmp:SKBitmap) =
         GL.BindTexture(TextureTarget.Texture2D, txt)
-        GL.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, w, h, PixelFormat.Rgba, PixelType.UnsignedByte, bmp.GetPixels())
+        GL.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, int w, int h, PixelFormat.Rgba, PixelType.UnsignedByte, bmp.GetPixels())
         GL.BindTexture(TextureTarget.Texture2D, 0)
 
     /// updates an existing texture, with a new string value
-    let update_string (TXT1(vao,vbo,txt)) (str:string) =
-        let w = imageinfo.Width
-        let h = imageinfo.Height
+    let update_string (TXT1(vao,vbo,txt,w,h)) (str:string) =
+        // let w = imageinfo.Width
+        // let h = imageinfo.Height
         // canvas.Clear(SKColors.Transparent)
         canvas.Clear(SKColors.Gray.WithAlpha(80uy))
         canvas.DrawText(str,50f,50f,paint)
         GL.BindTexture(TextureTarget.Texture2D, txt)
-        GL.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, w, h, PixelFormat.Rgba, PixelType.UnsignedByte, bitmap.GetPixels())
+        GL.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, int w, int h, PixelFormat.Rgba, PixelType.UnsignedByte, bitmap.GetPixels())
         GL.BindTexture(TextureTarget.Texture2D, 0)
         
     

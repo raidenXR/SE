@@ -24,6 +24,75 @@ open SE.ECS
 open SE.Spatial
 open SE.Renderer
 
+// module BuildTree =
+//     open SE.Spatial.OctreeFlatten
+//     open SE.Physics
+//     open FSharp.Data.UnitSystems.SI.UnitSymbols
+//     open Solver
+
+//     // Run only after all geometry has been inserted. This creates fresh ECS
+//     // state for the final leaves and validates the resulting topology.
+//     let initializeTree (tree: Octree<Entity>) =
+//         tree.Iter (fun t i ->
+//             let u = t[i]
+//             let e =
+//                 entity()
+//                 |> set {phi = 0.0<V>}
+//                 |> set {di = 1e-6<m^2/s>}
+//                 |> set {c = [|0.0<mol/L>; 0.0<mol/L>; 0.5<mol/L>; 0.5<mol/L>; 55.6<mol/L>|]}
+//                 |> set {r = Array.zeroCreate<double<mol/(L s)>> Species}
+
+//             if u.v_min.Z = tree.Root.v_min.Z then
+//                 e |> set Anode |> set (emptyBubble ()) |> ignore
+        
+//             if u.v_max.Z = tree.Root.v_max.Z then
+//                 e |> set Cathode |> set (emptyBubble ()) |> ignore
+        
+//             t[i].value <- e
+//         )
+//         Solver.validateState tree
+
+
+// module BuildTreeECS =
+//     open SE.Spatial.OctreeFlatten
+//     open SE.Physics.ECS
+//     open FSharp.Data.UnitSystems.SI.UnitSymbols
+//     open Solver
+
+//     // Run only after all geometry has been inserted. This creates the leaf
+//     // entities and the tree entity holding the frozen leaves and species data.
+//     let initializeTree (tree:Octree<Entity>) =
+//         tree.Iter (fun t i ->
+//             let u = t[i]
+//             let e =
+//                 entity()
+//                 |> set {phi = 0.0<V>}
+//                 |> set {di = 1e-6<m^2/s>}
+//                 |> set {v_min = u.v_min; v_max = u.v_max}
+
+//             if u.v_min.Z = tree.Root.v_min.Z then
+//                 e |> set Anode |> set (emptyBubble ()) |> ignore
+
+//             if u.v_max.Z = tree.Root.v_max.Z then
+//                 e |> set Cathode |> set (emptyBubble ()) |> ignore
+
+//             t[i].value <- e
+//         )
+
+//         // Leaves are created consecutively, so the AABB/Phi/Di slices are contiguous.
+//         let (entities, nodes, litres, faces) = frozenLeaves tree
+//         let frozen = {Entities = Entities(entities); Nodes = nodes; Litres = litres; Faces = faces}
+//         let species (value: double<mol/L>) = Array.create entities.Length value
+
+//         // Concentrations and rates are stored per species, then per dense leaf index.
+//         entity()
+//         |> set tree
+//         |> set frozen
+//         |> set {c = [| species 0.0<mol/L>; species 0.0<mol/L>; species 0.5<mol/L>; species 0.5<mol/L>; species 55.6<mol/L> |]}
+//         |> set {r = Array.init Species (fun _ -> Array.create entities.Length 0.0<mol/(L s)>)}
+//         |> ignore
+
+
 module Visualization =
     let mutable update_count = 0
     let mutable update_bool = false

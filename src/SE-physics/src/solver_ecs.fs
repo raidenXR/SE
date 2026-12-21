@@ -128,15 +128,14 @@ module Solver =
         let c = Components.get<'T>()
         let t = c.Entries
         let e = c.Entities
-        
+
         let mutable i = 0
         let mutable idx = -1
-        let mutable b' = false
 
-        while i < t.Length-1 && not b' do
-            b' <- Object.ReferenceEquals(a, t[i])
-            idx <- if b' then i else idx  
+        while i < t.Length && idx < 0 do
+            if Object.ReferenceEquals(a, t[i]) then idx <- i
             i <- i + 1
+
         if idx >= 0 && idx < e.Count then
             e[idx]
         else
@@ -181,6 +180,10 @@ module Solver =
     let electrodeArea (u:AABB) =
         let d = u.v_max - u.v_min
         double d.X * geometryScale * double d.Z * geometryScale
+
+    /// Leaves without an Electrode component have no electrode area.
+    let private electrodeAreaOf (electrodes:Components<Electrode>) (e:Entity) (u:AABB) =
+        if electrodes.Contains e then electrodeArea u else 0.0<m^2>
 
     /// Each shared patch is visited once, including coarse/fine interfaces.
     /// Callback arguments are node indices, area, and half-distances in SI units.
@@ -302,10 +305,20 @@ module Solver =
         Components.slice<'T> entities
 
     // Spans cannot be captured; each partition creates its own local span views.
-    let private parallelFor num_threads count (action:int -> unit) =
+    let private parallelFor num_threads count (action:int -> int -> unit) =
+        if count > 0 then
             let options =
                 ParallelOptions(MaxDegreeOfParallelism = num_threads)
-            Parallel.For(0, count, options, action) |> ignore
+
+            let partitions =
+                Collections.Concurrent.Partitioner.Create(
+                    0, count, max 1 ((count+num_threads-1)/num_threads))
+
+            Parallel.ForEach(
+                partitions,
+                options,
+                fun range -> action (fst range) (snd range))
+            |> ignore
 
 
     let private radius
@@ -339,6 +352,7 @@ module Solver =
                (count > 0 && gas <= 0.0<mol>) then
                 failwith "Invalid bubble population bin."
         #endif
+        ()
 
     // let surface_coverage entities =
     //     let electrodes = Components.slice<Electrode> entities
@@ -380,26 +394,62 @@ module Solver =
     //         coverage[i] <- {sc = 1.0-exp(-float (footprint/area))}
             
             
-    /// Apply SIMD
+    /// Max-norm; any non-finite entry yields infinity. SIMD over Vector<double>.
     let norm count (span:Span<float>) =
-        let mutable result = 0.0
+        let width = Vector<float>.Count
+        let inf = Vector<float>(infinity)
+        let mutable acc = Vector<float>.Zero
+        let mutable i = 0
+        let mutable finiteOnly = true
 
-        for i in 0 .. count-1 do
-            let x = span[i]
+        if Vector.IsHardwareAccelerated then
+            while finiteOnly && i <= count-width do
+                let v = Vector.Abs(Vector<float>(Span<float>.op_Implicit(span.Slice(i, width))))
 
-            result <-
-                max result
-                    (if Double.IsFinite x then abs x else infinity)
-        result
+                // Also false for NaN, so non-finite values are caught.
+                if Vector.LessThanAll(v, inf) then
+                    acc <- Vector.Max(acc, v)
+                    i <- i+width
+                else
+                    finiteOnly <- false
 
-    /// Apply SIMD
+        if not finiteOnly then
+            infinity
+        else
+            let mutable result = 0.0
+
+            for k in 0 .. width-1 do
+                result <- max result acc[k]
+
+            while i < count do
+                let x = span[i]
+
+                result <-
+                    max result
+                        (if Double.IsFinite x then abs x else infinity)
+
+                i <- i+1
+
+            result
+
+    /// Dot product over the first `count` entries. SIMD over Vector<double>.
     let dot count (x:Span<float>) (y:Span<float>) =
-        let mutable result = 0.0
-        let xs = x
-        let ys = y
+        let width = Vector<float>.Count
+        let mutable acc = Vector<float>.Zero
+        let mutable i = 0
 
-        for i in 0 .. count-1 do
-            result <- result+xs[i]*ys[i]
+        if Vector.IsHardwareAccelerated then
+            while i <= count-width do
+                let vx = Vector<float>(Span<float>.op_Implicit(x.Slice(i, width)))
+                let vy = Vector<float>(Span<float>.op_Implicit(y.Slice(i, width)))
+                acc <- Vector.FusedMultiplyAdd(vx, vy, acc)
+                i <- i+width
+
+        let mutable result = Vector.Sum acc
+
+        while i < count do
+            result <- result+x[i]*y[i]
+            i <- i+1
 
         result
 
@@ -623,33 +673,37 @@ module Solver =
             rates[H2O][idx] <- q/2.0
 
 
-    let updateReactionRates tree =
-        let entities = get<Entities> tree
-        let electrodes = Components.slice<Electrode> entities
-        let states = Components.slice<SurfaceBubble> entities
-        let bvs = Components.get<AABB>()
-        let potentials = Components.get<Phi>()
+    /// `tree` is the entity that owns the tree's FrozenLeaves, Concentrations and Rates.
+    /// Leaves without an Electrode component have zero reaction rates.
+    let updateReactionRates (tree:Entity) =
+        let leaves = get<FrozenLeaves> tree
+        let entities = leaves.Entities
+        let electrodes = Components.get<Electrode>()
+        let states = Components.get<SurfaceBubble>()
+        let bvs = Components.slice<AABB> entities
+        let potentials = cast_double (Components.slice<Phi> entities)
         let n = entities.Count
 
         let concentrations = (get<Concentrations> tree).c
         let rates = (get<Rates> tree).r
-        
+
         for r in rates do
-            for i in 0..r.Length-1 do
-                r[i] <- 0.0<mol/(L s)>
+            Array.Clear(r)
 
         for i in 0..n-1 do
-            let phi = potentials[entities[i]].phi
-            let u = bvs[entities[i]]
-            let state = states[i]
-            let electrode = electrodes[i]
-            
-            let struct (j, _) =
-                electrodeCurrent
-                    electrode state u i concentrations phi
-                    a[H2] a[O2] a[OH] a[H2O]
+            let e = entities[i]
 
-            reactionRates electrode u i rates j
+            if electrodes.Contains e then
+                let electrode = electrodes[e]
+                let u = bvs[i]
+
+                let struct (j, _) =
+                    electrodeCurrent
+                        electrode states[e] u i concentrations
+                        (potentials[i]*1.0<V>)
+                        a[H2] a[O2] a[OH] a[H2O]
+
+                reactionRates electrode u i rates j
 
 
     // let validateState (tree:Octree<Entity>) =
@@ -717,7 +771,6 @@ module Solver =
     let private patchCoefficients
         (diffusivities:Span<double>)
         (concentrations:double<mol/L>[][])
-        idx
         (patch:FacePatch) =
 
         let i, j = patch.I, patch.J
@@ -751,18 +804,37 @@ module Solver =
 
         struct (coefficient, diffusion, conductance)
 
+    let inline private stackalloc<'T when 'T:unmanaged> n = SE.UnsafeOps.stackalloc<'T> n
+    let inline private rent<'T when 'T:unmanaged> n = SE.NativeArray.rent<'T> n
+
+    /// One zeroed scratch buffer per worker thread; release with `releaseWorkers`.
+    let private createWorkers length =
+        new ThreadLocal<SE.narray<double>>(
+            (fun () ->
+                let w = rent<double> length
+                w.AsSpan().Clear()
+                w),
+            true)
+
+    let private releaseWorkers (workers:ThreadLocal<SE.narray<double>>) =
+        try
+            for w in workers.Values do
+                SE.NativeArray.delete w
+        finally
+            workers.Dispose()
+
     let private assembleFaces
         (workers:ThreadLocal<SE.narray<double>>)
         count
         (patches:FacePatch[])
         (targets:SE.narray<SE.narray<double>>)
-        (action:SE.narray<float> -> int -> unit) =
+        (action:SE.narray<float> -> int -> int -> unit) =
 
         let length = Checked.(*) count targets.Length
 
-        parallelFor 4 patches.Length (fun ni ->
-            let scratch = workers.Value.Slice(0, length)
-            action scratch ni)
+        parallelFor 4 patches.Length (fun first last ->
+            let scratch = workers.Value
+            action scratch first last)
 
         for worker in workers.Values do
             let values = worker.AsSpan().Slice(0, length)
@@ -858,8 +930,6 @@ module Solver =
 
     //     fromLeaves, toLeaves
 
-    let inline private stackalloc<'T when 'T:unmanaged> n = SE.UnsafeOps.stackalloc<'T> n
-    let inline private rent<'T when 'T:unmanaged> n = SE.NativeArray.rent<'T> n
         // let s = SE.NativeArray.rent<'T> n
         // // s.AsSpan().Clear()
         // s
@@ -869,6 +939,45 @@ module Solver =
     /// Face geometry is cached for the frozen tree.
     /// Physical coefficients are refreshed once per solve.
     /// ECS storage must not be structurally modified during this call.
+    // Kept out of SolvePotential and fully optimized: tier-0/OSR on the .NET 11 preview JIT corrupted the loop locals.
+    [<System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)>]
+    let private prepareElectrodes
+        (entityIds:Entity[]) (bvs:Span<AABB>) count
+        (electrodes:Components<Electrode>) (states:Components<SurfaceBubble>)
+        (concentrations:double<mol/L>[][])
+        (signedArea:Span<double>) (eta0:Span<double>)
+        (anodicFactor:Span<double>) (cathodicFactor:Span<double>) =
+        let mutable areaSum = 0.0
+        let mutable minArea = infinity
+        for i in 0 .. count-1 do
+            let e = entityIds[i]
+            let u = bvs[i]
+            let area = float (electrodeAreaOf electrodes e u)
+
+            if area > 0.0 then
+                areaSum <- areaSum+area
+                minArea <- min minArea area
+                let electrode = electrodes[e]
+                let state = states[e]
+
+                let anode =
+                    electrode = Anode
+
+                signedArea[i] <-
+                    if anode then area else -area
+
+                let struct (referenceEta, forward, backward) =
+                    electrodeKinetics
+                        electrode state u i concentrations a[H2] a[O2] a[OH] a[H2O]
+
+                eta0[i] <- referenceEta
+                anodicFactor[i] <- forward
+                cathodicFactor[i] <- backward
+
+        struct (areaSum, minArea)
+
+    // AggressiveOptimization skips tier-0/OSR, which miscompiles the locals of this method on the .NET 11 preview JIT
+    [<System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)>]
     let SolvePotential (tree:Octree<Entity>) =
         // validateState tree
 
@@ -876,14 +985,11 @@ module Solver =
         let tree_e = getId tree
         let leaves = get<FrozenLeaves> tree_e
         let entities = leaves.Entities
-        let electrodes = Components.slice<Electrode> entities
+        let electrodes = Components.get<Electrode>()
+        let states = Components.get<SurfaceBubble>()
         let bvs = Components.slice<AABB> entities
-        let states = Components.slice<SurfaceBubble> entities
-        let concentrations = (get<Concentrations> tree_e).c
-        let rates = (get<Rates> tree_e).r
         let count = entities.Count
         let patches = leaves.Faces
-        let indices = leaves.Nodes
 
         use coefficients = rent<double> (patches.Length * 2)           
 
@@ -902,7 +1008,7 @@ module Solver =
         for fi in 0 .. patches.Length-1 do
             let struct (_, d, g) =
                 patchCoefficients
-                    diffusivities concentrations indices[fi] patches[fi]
+                    diffusivities concentrations patches[fi]
 
             diffusion[fi] <- d
             conductance[fi] <- g
@@ -910,9 +1016,7 @@ module Solver =
         // use workspace =
         //     new PooledBuffer<double>(Checked.(*) count 17)
 
-        use faceWorkers =
-            new ThreadLocal<SE.narray<double>>(fun _ -> rent<double> (count * 2))
-            // new LocalWorkspaces(Checked.(*) count 2)
+        use faceWorkers = createWorkers (Checked.(*) count 2)
 
         // let slice slot =
         //     workspace.Slice(slot*count, count)
@@ -940,49 +1044,35 @@ module Solver =
         use mutable anodicFactor = rent<double> count
         use mutable cathodicFactor = rent<double> count
 
-        let mutable areaSum, minArea =
-            0.0, infinity
+        // Rented buffers are not zeroed; non-electrode leaves must read as zero.
+        signedArea.AsSpan().Clear()
+        eta0.AsSpan().Clear()
+        anodicFactor.AsSpan().Clear()
+        cathodicFactor.AsSpan().Clear()
 
         let potentials =
             cast_double (Components.slice<Phi> entities)
 
         potentials.CopyTo(phi.AsSpan())
 
-        for i in 0 .. count-1 do
-            let idx = indices[i]
-            let u = bvs[idx]
-            let area = float (electrodeArea u)
-
-            if area > 0.0 then
-                areaSum <- areaSum+area
-                minArea <- min minArea area
-                let electrode = electrodes[idx]
-                let state = states[idx]
-
-                let anode =
-                    electrode = Anode
-
-                signedArea.AsSpan()[i] <-
-                    if anode then area else -area
-
-                let struct (referenceEta, forward, backward) =
-                    electrodeKinetics
-                        electrode state u idx concentrations a[H2] a[O2] a[OH] a[H2O]
-
-                eta0.AsSpan()[i] <- referenceEta
-                anodicFactor.AsSpan()[i] <- forward
-                cathodicFactor.AsSpan()[i] <- backward
+        let struct (areaSum, minArea) =
+            prepareElectrodes
+                (entities.ToArray()) bvs count electrodes states concentrations
+                (signedArea.AsSpan()) (eta0.AsSpan())
+                (anodicFactor.AsSpan()) (cathodicFactor.AsSpan())
 
         let faces targets action =
             assembleFaces
                 faceWorkers count patches targets
-                (fun scratch fi ->
+                (fun scratch first last ->
                     let ds = diffusion
                     let gs = conductance
-                    let patch = patches[fi]
 
-                    action scratch
-                        patch.I patch.J ds[fi] gs[fi])
+                    for fi in first .. last-1 do
+                        let patch = patches[fi]
+
+                        action scratch
+                            patch.I patch.J ds[fi] gs[fi])
 
         let residual
             (p:SE.narray<float>)
@@ -1090,13 +1180,14 @@ module Solver =
                 while norm count (remaining.AsSpan()) > linearTolerance &&
                       linearIteration < 2000 do
 
-                    parallelFor 4 count (fun ni ->
+                    parallelFor 4 count (fun first last ->
                         let output = product.AsSpan()
                         let slopes = slope.AsSpan()
                         let directions = direction.AsSpan()
 
-                        output[ni] <-
-                            slopes[ni]*directions[ni])
+                        for ni in first .. last-1 do
+                            output[ni] <-
+                                slopes[ni]*directions[ni])
 
                     use mutable _faces = rent<SE.narray<double>> 1
                     _faces[0] <- product
@@ -1117,7 +1208,7 @@ module Solver =
 
                     let alpha = rz/denominator
 
-                    parallelFor 4 count (fun ni ->
+                    parallelFor 4 count (fun first last ->
                         let mutable corrections = correction
                         let mutable directions = direction
                         let mutable residuals = remaining
@@ -1125,14 +1216,15 @@ module Solver =
                         let mutable pc = preconditioned
                         let mutable diagonals = diagonal
 
-                        corrections[ni] <-
-                            corrections[ni]+alpha*directions[ni]
+                        for ni in first .. last-1 do
+                            corrections[ni] <-
+                                corrections[ni]+alpha*directions[ni]
 
-                        residuals[ni] <-
-                            residuals[ni]-alpha*products[ni]
+                            residuals[ni] <-
+                                residuals[ni]-alpha*products[ni]
 
-                        pc[ni] <-
-                            residuals[ni]/diagonals[ni])
+                            pc[ni] <-
+                                residuals[ni]/diagonals[ni])
 
 
                     let nextRz =
@@ -1140,12 +1232,13 @@ module Solver =
 
                     let beta = nextRz/rz
 
-                    parallelFor 4 count (fun ni ->
+                    parallelFor 4 count (fun first last ->
                         let mutable directions = direction
                         let mutable pc = preconditioned
 
-                        directions[ni] <-
-                            pc[ni]+beta*directions[ni])
+                        for ni in first .. last-1 do
+                            directions[ni] <-
+                                pc[ni]+beta*directions[ni])
 
                     rz <- nextRz
                     linearIteration <- linearIteration+1
@@ -1157,13 +1250,14 @@ module Solver =
                 let mutable accepted = false
 
                 while not accepted && damping >= 1e-6 do
-                    parallelFor 4 count (fun ni ->
+                    parallelFor 4 count (fun first last ->
                         let mutable output = candidate
                         let mutable potentials = phi
                         let mutable corrections = correction
 
-                        output[ni] <-
-                            potentials[ni]+damping*corrections[ni])
+                        for ni in first .. last-1 do
+                            output[ni] <-
+                                potentials[ni]+damping*corrections[ni])
 
                     residual candidate trialResidual trialDiagonal trialSlope |> ignore
 
@@ -1198,17 +1292,19 @@ module Solver =
         phi.AsSpan().CopyTo(
             cast_double (Components.slice<Phi> entities))
 
-        SE.NativeArray.delete (faceWorkers.Value)
+        releaseWorkers faceWorkers
 
         ia*1.0<A>, ic*1.0<A>
 
 
     /// Frozen trees must have matching AABBs in dense order and independent state.
-    /// updateRates runs serially and must not structurally modify ECS storage.
+    /// `updateRates` receives the entity that owns the tree's FrozenLeaves,
+    /// Concentrations and Rates (e.g. `updateReactionRates`); it is called once,
+    /// serially, and must not structurally modify ECS storage.
     let Step
         (dt:double<s>)
         (temperature:double<K>)
-        updateRates
+        (updateRates:Entity -> unit)
         (tree:Octree<Entity>)
         (next:Octree<Entity>) =
 
@@ -1225,12 +1321,14 @@ module Solver =
         let next_e = getId next
         let leaves, nextLeaves =
             (get<FrozenLeaves> tree_e), (get<FrozenLeaves> next_e)
-            // transitionLeaves tree next
 
         let entities = leaves.Entities
         let nextEntities = nextLeaves.Entities
         let count = entities.Count
         let patches = leaves.Faces
+
+        if nextEntities.Count <> count then
+            invalidArg "next" "Source and destination leaf counts must match."
 
         let vectorLength =
             Checked.(*) count Species
@@ -1239,18 +1337,13 @@ module Solver =
         use mutable concentrations = rent<double> vectorLength
         use mutable rates = rent<double> vectorLength
 
-        // let netBySpecies =
-            // Array.init Species (fun si ->
-                // net.Slice(si*count, count))
+        net.AsSpan().Clear()
+
         use mutable netBySpecies = rent<SE.narray<double>> Species
         for si in 0..Species-1 do
             netBySpecies[si] <- net.Slice(si*count, count) 
 
-        use faceWorkers =
-            new ThreadLocal<SE.narray<double>>(fun _ -> rent<double> (count * 2))
-        // use faceWorkers =
-        //     new LocalWorkspaces(
-        //         Checked.(*) count Species)
+        use faceWorkers = createWorkers vectorLength
 
         use nonMonotone =
             new ThreadLocal<bool>((fun () -> false), true)
@@ -1259,61 +1352,58 @@ module Solver =
 
         assembleFaces
             faceWorkers count patches netBySpecies
-            (fun scratch fi ->
+            (fun scratch first last ->
                 let diffusivities =
                     cast_double (Components.slice<Di> entities)
 
                 let potentials =
                     cast_double (Components.slice<Phi> entities)
 
-                // let concentrations =
-                    // Components.slice<Ci> entities
-
                 let mutable output = scratch
 
-                let patch = patches[fi]
-                let i, j = patch.I, patch.J
-                let hp, hq = patch.Hp, patch.Hq
+                for fi in first .. last-1 do
+                    let patch = patches[fi]
+                    let i, j = patch.I, patch.J
+                    let hp, hq = patch.Hp, patch.Hq
 
-                let k =
-                    patch.Area/
-                        (hp/diffusivities[i]+hq/diffusivities[j])
+                    let k =
+                        patch.Area/
+                            (hp/diffusivities[i]+hq/diffusivities[j])
 
-                // let pc, qc =
-                //     concentrations[i].c, concentrations[j].c
+                    let potentialDifference =
+                        potentials[j]-potentials[i]
 
-                let potentialDifference =
-                    potentials[j]-potentials[i]
+                    for si in 0 .. Species-1 do
+                        let psi =
+                            float z[si] *
+                            float (F/(R*T)) *
+                            potentialDifference
 
-                for si in 0 .. Species-1 do
-                    let psi =
-                        float z[si] *
-                        float (F/(R*T)) *
-                        potentialDifference
+                        let fromP =
+                            1.0-psi*hq/(hp+hq)
 
-                    let fromP =
-                        1.0-psi*hq/(hp+hq)
+                        let fromQ =
+                            1.0+psi*hp/(hp+hq)
 
-                    let fromQ =
-                        1.0+psi*hp/(hp+hq)
+                        let pc = _concentrations[si][i]
+                        let qc = _concentrations[si][j]
 
-                    let pc = _concentrations[si][i]
-                    let qc = _concentrations[si][j]
+                        if fromP < 0.0 || fromQ < 0.0 then
+                            nonMonotone.Value <- true
+                        else
+                            let rate =
+                                k*(
+                                    fromP*float (concentrationSI pc) -
+                                    fromQ*float (concentrationSI qc)
+                                )
 
-                    if fromP < 0.0 || fromQ < 0.0 then
-                        nonMonotone.Value <- true
-                    else
-                        let rate =
-                            k*(
-                                fromP*float (concentrationSI pc) -
-                                fromQ*float (concentrationSI qc)
-                            )
+                            let pi, qi =
+                                si*count+i, si*count+j
 
-                        let pi, qi =
-                            si*count+i, si*count+j
+                            output[pi] <- output[pi]+rate
+                            output[qi] <- output[qi]-rate)
 
-                        output[pi] <- output[pi]+rate
-                        output[qi] <- output[qi]-rate)
+        releaseWorkers faceWorkers
 
         if nonMonotone.Values |> Seq.exists id then
             failwith
@@ -1321,46 +1411,46 @@ module Solver =
 
         let amounts =
             (get<Concentrations> tree_e).c
-            // Components.slice<Ci> entities
+
+        updateRates tree_e
 
         let sources =
             (get<Rates> tree_e).r
-            // Components.slice<Ri> entities
 
+        // Interleaved layout: index = ni*Species+si.
         for ni in 0 .. count-1 do
-            updateRates entities[leaves.Nodes[ni]]
-
             for si in 0 .. Species-1 do
-                let index = si*Species+ni
-                
+                let index = ni*Species+si
+
                 concentrations[index] <- float (amounts[si][ni])
                 rates[index] <- float (sources[si][ni])
 
-        parallelFor 4 count (fun ni ->
+        parallelFor 4 count (fun first last ->
             let mutable cs = concentrations
             let mutable rs = rates
             let mutable fluxes = net
 
-            let litres = leaves.Litres[ni]
+            for ni in first .. last-1 do
+                let litres = leaves.Litres[ni]
 
-            for si in 0 .. Species-1 do
-                let index = ni*Species+si
+                for si in 0 .. Species-1 do
+                    let index = ni*Species+si
 
-                let outward =
-                    fluxes[si*count+ni]*1.0<mol/s>
+                    let outward =
+                        fluxes[si*count+ni]*1.0<mol/s>
 
-                let amount =
-                    cs[index]*1.0<mol/L> -
-                    dt*outward/litres +
-                    dt*rs[index]*1.0<mol/(L s)>
+                    let amount =
+                        cs[index]*1.0<mol/L> -
+                        dt*outward/litres +
+                        dt*rs[index]*1.0<mol/(L s)>
 
-                cs[index] <- float amount)
+                    cs[index] <- float amount)
 
         // Serial validation preserves direct exception types.
-        for si in 0 .. count-1 do
-            for ni in 0 .. Species-1 do
+        for ni in 0 .. count-1 do
+            for si in 0 .. Species-1 do
                 let amount =
-                    concentrations[si*Species+ni]*1.0<mol/L>
+                    concentrations[ni*Species+si]*1.0<mol/L>
 
                 if not (finite amount) || amount < 0.0<mol/L> then
                     failwith
@@ -1372,19 +1462,17 @@ module Solver =
         let bubbles =
             Components.get<SurfaceBubble>()
 
-        do
-            let destinations = (get<Concentrations> next_e).c
-            let fromPhi = SE.NativeArray.ofSpan( cast_double (Components.slice<Phi> entities))
-            let mutable toPhi = SE.NativeArray.ofSpan( cast_double (Components.slice<Phi> nextEntities))
+        let destinations = (get<Concentrations> next_e).c
+
+        (cast_double (Components.slice<Phi> entities))
+            .CopyTo(cast_double (Components.slice<Phi> nextEntities))
+
+        parallelFor 4 count (fun first last ->
             let cs = concentrations
 
-            parallelFor 4 count (fun ni ->
-
+            for ni in first .. last-1 do
                 for si in 0 .. Species-1 do
-                    let dest = destinations[si]
-                    dest[ni] <- cs[si*Species+ni]*1.0<mol/L>
-
-                toPhi[ni] <- fromPhi[ni]
+                    destinations[si][ni] <- cs[ni*Species+si]*1.0<mol/L>
 
                 if electrodes.Contains entities[ni] then
                     let b =
@@ -1399,10 +1487,7 @@ module Solver =
                     bubbles[nextEntities[ni]] <- {
                         destinationBubble with
                             Detached = b.Detached
-                    }
-                )
-
-        SE.NativeArray.delete faceWorkers.Value
+                    })
 
 
     /// Parallel stochastic traversal using Random.Shared.
@@ -1428,9 +1513,6 @@ module Solver =
 
         let bubbles =
             Components.get<SurfaceBubble>()
-
-        use growthWorkspace = rent<double> (bubbleBinUpper.Length)
-            // new LocalWorkspaces(bubbleBinUpper.Length)
 
         let nextDouble () =
             Random.Shared.NextDouble()
@@ -1470,13 +1552,13 @@ module Solver =
             // let u = source[leaves.Nodes[ni]]
             let e = entities[ni]
             let u = bvs[e]
-            let v = electrodes[e]
-            let state = states[e]
             let nextEntity = nextEntities[ni]
 
             if electrodes.Contains e then
-                let demand =
-                    growthWorkspace.AsSpan()
+                let v = electrodes[e]
+                let state = states[e]
+                // Per-leaf buffer: leaves are processed in parallel.
+                let demand = Array.zeroCreate<float> bubbleBinUpper.Length
 
                 let gas, p =
                     if electrodes[e].IsCathode then
@@ -1561,8 +1643,6 @@ module Solver =
 
                 let supersaturation =
                     remainingExcess/cellVolume u
-
-                demand.Clear()
 
                 for b in 0 .. bubbleBinUpper.Length-1 do
                     let count =
@@ -1668,8 +1748,9 @@ module Solver =
                 }
 
         let next_concentrations = (get<Concentrations> next_e)
-        parallelFor 4 entities.Count (fun ni ->
-            advance next_concentrations ni
+        parallelFor 4 entities.Count (fun first last ->
+            for ni in first .. last-1 do
+                advance next_concentrations ni
         )
 
     /// Returns dissolved, attached and detached moles.
@@ -1693,29 +1774,30 @@ module Solver =
                 (fun () -> Array.zeroCreate 3), true)
 
         let concentrations = (get<Concentrations> tree_e).c
-        parallelFor 4 entities.Count (fun ni ->
-
+        parallelFor 4 entities.Count (fun first last ->
             let local = totals.Value
-            let entity = entities[ni]
 
-            local[0] <-
-                local[0] +
-                float (
-                    concentrations[si][ni] *
-                    leaves.Litres[ni])
+            for ni in first .. last-1 do
+                let entity = entities[ni]
 
-            if electrodes.Contains entity then
-                let electrode = electrodes[entity]
+                local[0] <-
+                    local[0] +
+                    float (
+                        concentrations[si][ni] *
+                        leaves.Litres[ni])
 
-                if (si = H2 && electrode.IsCathode) ||
-                   (si = O2 && electrode.IsAnode) then
-                    let b = bubbles[entity]
+                if electrodes.Contains entity then
+                    let electrode = electrodes[entity]
 
-                    local[1] <-
-                        local[1]+float (Array.sum b.Gas)
+                    if (si = H2 && electrode.IsCathode) ||
+                       (si = O2 && electrode.IsAnode) then
+                        let b = bubbles[entity]
 
-                    local[2] <-
-                        local[2]+float b.Detached)
+                        local[1] <-
+                            local[1]+float (Array.sum b.Gas)
+
+                        local[2] <-
+                            local[2]+float b.Detached)
 
         let sum slot =
             totals.Values
@@ -1787,3 +1869,4 @@ module Print =
             "H2(gas) total L"
 
         printfn "%s" (String.replicate 145 "-")
+
