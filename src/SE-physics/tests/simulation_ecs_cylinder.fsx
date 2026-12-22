@@ -1,9 +1,9 @@
-#r "../bin/Debug/net10.0/SE-renderer.dll"
-#r "../bin/Debug/net10.0/SE-core.dll"
-#r "../bin/Debug/net10.0/SE-physics.dll"
-// #r "../bin/Release/net10.0/SE-renderer.dll"
-// #r "../bin/Release/net10.0/SE-core.dll"
-// #r "../bin/Release/net10.0/SE-physics.dll"
+// #r "../bin/Debug/net10.0/SE-renderer.dll"
+// #r "../bin/Debug/net10.0/SE-core.dll"
+// #r "../bin/Debug/net10.0/SE-physics.dll"
+#r "../bin/Release/net10.0/SE-renderer.dll"
+#r "../bin/Release/net10.0/SE-core.dll"
+#r "../bin/Release/net10.0/SE-physics.dll"
 #r "nuget: OpenTK, 4.9.4"
 #r "nuget: SkiaSharp, 2.88.6"
 #r "nuget: ImGui.NET, 1.91.6.1"
@@ -59,6 +59,7 @@ anodeStandardPotential <- 0.49<V>
 let [<Literal>] iterations = 500
 let [<Literal>] time_total = 5.0<s>
 let dt = time_total / double iterations
+printfn "dt: %g<s>" dt
 
 geometryScale <- 1.<m>
 let mutable time = 0.0<s>
@@ -135,7 +136,7 @@ let recolor<'T> conv e =
             phiMax <- max phiMax (conv T[t[i].value])
         )
         colorbar.Bounds <- (float32 phiMin, float32 phiMax)
-        printfn "bounds: %A" colorbar.Bounds
+        // printfn "bounds: %A" colorbar.Bounds
         
         let mutable i = 0
         for u in nodes do
@@ -173,6 +174,10 @@ let recolor<'T> conv e =
                     | Flag.Leaf -> colorbar[conv T[u.value] / (phiMax - phiMin)]
                     | _ -> Unsafe.As<float32,Numerics.Vector4>(&Unsafe.Add(&v, i*L + 6))
 
+            // vertices[i*L + 0] <- p.X
+            // vertices[i*L + 1] <- p.Y
+            // vertices[i*L + 2] <- p.Z
+            // vertices[i*L + 3] <- c.X
             vertices[i*L + 6] <- c.X
             vertices[i*L + 7] <- c.Y
             vertices[i*L + 8] <- c.Z
@@ -336,7 +341,7 @@ system OnLoad [] (fun _ ->
     |> solid |> visual VT1 meshes[2] |> set Colormap.Gray
     |> ignore
 
-    colorbars[Colormap.Jet].Bounds <- (1.f, 1.6f)
+    // colorbars[Colormap.Jet].Bounds <- (1.f, 1.6f)
     singleton "jet" |> set (colorbars[Colormap.Jet].AsTexture(0.8f, 0.0f, 120.f, 460.f)) |> ignore
     // entity() |> set (colormaps[Colormap.Gray].AsTexture(0.8f, -0.8f, 120.f, 460.f)) |> ignore    
 
