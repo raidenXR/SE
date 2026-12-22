@@ -1,9 +1,9 @@
-#r "../bin/Debug/net10.0/SE-renderer.dll"
-#r "../bin/Debug/net10.0/SE-core.dll"
-#r "../bin/Debug/net10.0/SE-physics.dll"
-// #r "../bin/Release/net10.0/SE-renderer.dll"
-// #r "../bin/Release/net10.0/SE-core.dll"
-// #r "../bin/Release/net10.0/SE-physics.dll"
+// #r "../bin/Debug/net10.0/SE-renderer.dll"
+// #r "../bin/Debug/net10.0/SE-core.dll"
+// #r "../bin/Debug/net10.0/SE-physics.dll"
+#r "../bin/Release/net10.0/SE-renderer.dll"
+#r "../bin/Release/net10.0/SE-core.dll"
+#r "../bin/Release/net10.0/SE-physics.dll"
 #r "nuget: OpenTK, 4.9.4"
 #r "nuget: SkiaSharp, 2.88.6"
 #r "nuget: ImGui.NET, 1.91.6.1"
@@ -42,7 +42,7 @@ open SE.Physics.ECS.Print
 open SE.Physics.Visualization
 open FSharp.Data.UnitSystems.SI.UnitSymbols
 
-let [<Literal>] N = 90
+let [<Literal>] N = 130
 let [<Literal>] L = 10
 let [<Literal>] k = 3
 
@@ -54,7 +54,7 @@ type [<Struct>] Index = {idx:int}
 T <- 298.<K>
 cathodeMetalPotential <- -0.25<V>
 cathodeStandardPotential <- -0.8<V>
-anodeMetalPotential <- 2.65<V>
+anodeMetalPotential <- 1.95<V>
 anodeStandardPotential <- 0.49<V>
 // a <- [|1.0; 1.0; 0.5; 0.5; 1.0|]
 // a <- [|1.0; 1.0; 0.5; 0.5; 1.0|]
@@ -93,23 +93,43 @@ let initializeTree (tree: Octree<Entity>) (anodes:Octree<Entity>[]) (cathodes:Oc
         i <- i + 1
     )
 
-    for anode in anodes do
-        anode.Iter (fun t ni ->
+    // for anode in anodes do
+    //     anode.Iter (fun t ni ->
+    //         let u = tree.MapTo(t[ni].Center)
+    //         match u.bounds with
+    //         | Bounds.Boundary | Bounds.Internal ->
+    //             u.value |> set Anode |> set (emptyBubble ()) |> ignore
+    //         | _ -> ()
+    //     )
+
+    // for cathode in cathodes do
+    //     cathode.Iter (fun t ni ->
+    //         let u = tree.MapTo(t[ni].Center)
+    //         match u.bounds with
+    //         | Bounds.Boundary | Bounds.Internal ->
+    //             u.value |> set Cathode |> set (emptyBubble ()) |> ignore
+    //         | _ -> ()        
+    //     )
+    let tags = Collections.Generic.Dictionary<Entity, Electrode>()
+
+    let collect kind (electrodeTree: Octree<Entity>) =
+        electrodeTree.Iter (fun t ni ->
             let u = tree.MapTo(t[ni].Center)
             match u.bounds with
             | Bounds.Boundary | Bounds.Internal ->
-                u.value |> set Anode |> set (emptyBubble ()) |> ignore
+                match tags.TryGetValue u.value with
+                | true, existing when existing <> kind ->
+                    failwithf "Entity 0x%06X maps to both electrodes" u.value
+                | _ -> tags[u.value] <- kind
             | _ -> ()
         )
 
-    for cathode in cathodes do
-        cathode.Iter (fun t ni ->
-            let u = tree.MapTo(t[ni].Center)
-            match u.bounds with
-            | Bounds.Boundary | Bounds.Internal ->
-                u.value |> set Cathode |> set (emptyBubble ()) |> ignore
-            | _ -> ()        
-        )
+    for anode in anodes do collect Anode anode
+    for cathode in cathodes do collect Cathode cathode
+
+    // Ascending IDs avoid the broken out-of-order insertion path.
+    for pair in tags |> Seq.sortBy (fun pair -> pair.Key) do
+        pair.Key |> set pair.Value |> set (emptyBubble ()) |> ignore
 
     let (entities, nodes, litres, faces) =  frozenLeaves tree
     let frozen_leaves = {Entities = Entities(entities); Nodes = nodes; Litres = litres; Faces = faces}
@@ -196,7 +216,7 @@ let recolor<'T> conv e =
 
 
 let path =
-    "../../../resources/models/cylinder_cellFCStd.gltf"
+    "../../../resources/models/cell_clone_exploded.gltf"
 
 let meshes =
     use gltf = new GLTF.Deserializer(path)
@@ -213,12 +233,8 @@ printfn "v_min: %A" v_min
 printfn "v_max: %A" v_max
 printfn "meshes.count: %d" meshes.Length
     
-let tree = 
-    meshes[0]
-    |> ofMesh<Entity> N k
-
 let anodes_meshes =
-    [|meshes[3]; meshes[5]; meshes[7]; meshes[9]|]
+    [|meshes[2]; meshes[4]; meshes[7]; meshes[9]|]
     
 let anodes =
     anodes_meshes
@@ -226,13 +242,26 @@ let anodes =
     |> ofMeshes<Entity> v_min v_max 
     
 let cathodes_meshes = 
-    [|meshes[4]; meshes[6]; meshes[8]; meshes[10]|]
+    [|meshes[3]; meshes[5]; meshes[6]; meshes[8]|]
     
 let cathodes =
     cathodes_meshes
     |> Array.map (fun a -> (N,k,a))
     |> ofMeshes<Entity> v_min v_max 
-    
+
+let tree = 
+    ofMesh<Entity> N k meshes[1]
+    // let mutable b = tubes.Stencil
+
+    // for a in anodes do
+    //     b <- b.Or(a.Stencil)
+
+    // for c in cathodes do
+    //     b <- b.Or(c.Stencil)
+
+    // ofStencil<Entity> N k v_min v_max (electrolyte.Stencil.And(b.Not())) 
+    // electrolyte
+
 let mesh = tree
 let next = copy tree
 let t_count = tree.GetCount()
@@ -240,8 +269,8 @@ printfn "t_count: %d" t_count
 
 // Put may have collapsed geometry; initialize only the final leaves.
 // Tags use AABB contact with root zmin/zmax, not the original insertion index.
-initializeTree mesh
-initializeTree next
+initializeTree mesh anodes cathodes
+initializeTree next anodes cathodes
 mesh.AssignFlags()
 next.AssignFlags()
 
@@ -327,15 +356,7 @@ system OnLoad [] opengl_load  // load resources
 system OnValidate [] keybinds  // controls
 system OnExit [] release_resources  // clear all resources
 
-system PreRender [typeof<Texture>] (fun q -> 
-    let t = Components.get<Texture>()
-    let shader = Shaders.get("t_shader")
-
-    for e in q do
-        if Entity.has<UpdateColors> e then
-            colorbars[Colormap.Jet].Update t[e]
-            e |> Entity.remove<UpdateColors> |> ignore        
-)
+system PreRender [typeof<Texture>] redraw_textures
 system PreRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<IBody>] redraw_bodies
 system PreRender [typeof<Mesh>; typeof<VertexBuffer>; typeof<IPoints>] redraw_points
 
@@ -348,39 +369,28 @@ system PostRender [] swap_buffers
 
 system OnLoad [] (fun _ ->
     let wnd = SE_Window.Shared
-    colorbars[Colormap.Jet].Bounds <- (-3.f, 3.f)
-    colorbars[Colormap.Gray].Bounds <- (-3.f, 3.f)
     
     let e = singleton "electrolyte"
             |> fluid |> visual VT2 (Mesh.points(mesh.GetCount())) |> set tree |> set (tree.GetCount()) |> set Colormap.Jet
+            |> set $"electrolyte: {mesh.GetCount()} / {mesh.GetTotalCount()}"
 
     recolor<Phi> (fun p -> float p.phi) e
     VertexBuffer.update (get<VertexBuffer> e) (get<Mesh> e)          
 
-    // cylinder
-    do 
-        singleton "anode"
-        |> solid |> visual VT1 meshes[1] |> set Colormap.Gray
-        |> ignore
-        
-        singleton "cathode"
-        |> solid |> visual VT1 meshes[2] |> set Colormap.Gray
-        |> ignore
-
     // cell
-    do
-        for i in 0..anodes.Length-1 do
-            singleton $"anode_{i}"
-            |> solid |> visual VT1 anodes_meshes[i] |> set Colormap.Gray
-            |> ignore
+    for i in 0..anodes.Length-1 do
+        singleton $"anode_{i}"
+        |> solid |> visual VT1 anodes_meshes[i] |> set Colormap.Gray
+        |> set $"anode_{i}"
+        |> ignore
 
-        for i in 0..cathodes.Length-1 do
-            singleton $"cathode_{i}"
-            |> solid |> visual VT1 cathodes_meshes[i] |> set Colormap.Gray
-            |> ignore
-        
+    for i in 0..cathodes.Length-1 do
+        singleton $"cathode_{i}"
+        |> solid |> visual VT1 cathodes_meshes[i] |> set Colormap.Gray
+        |> set $"cathode_{i}"
+        |> ignore
 
-    singleton "jet" |> set (colorbars[Colormap.Jet].AsTexture(0.8f, 0.0f, 120.f, 460.f)) |> ignore
+    singleton "jet" |> set Colormap.Jet |> set (colorbars[Colormap.Jet].AsTexture(0.8f, 0.0f, 120.f, 460.f)) |> ignore
     // entity() |> set (colormaps[Colormap.Gray].AsTexture(0.8f, -0.8f, 120.f, 460.f)) |> ignore    
 
     let p = tree.Root.Center    
@@ -398,30 +408,30 @@ system OnLoad [] (fun _ ->
 )
 
 
-system PostLoad [] (fun _ ->
-    printfn "Ri.count: %d" (Components.get<Rates>().Count)
-    printfn "Di.count: %d" (Components.get<Di>().Count)
-    printfn "Phi.count: %d" (Components.get<Phi>().Count)
+// system PostLoad [] (fun _ ->
+//     printfn "Ri.count: %d" (Components.get<Rates>().Count)
+//     printfn "Di.count: %d" (Components.get<Di>().Count)
+//     printfn "Phi.count: %d" (Components.get<Phi>().Count)
 
-    let meshes = Components.get<Mesh>()
-    let mutable i = 1
-    for e in meshes.Entities do
-        if has<IBody> e then
-            e |> set (sprintf "body_%d:" i) |> ignore
+//     let meshes = Components.get<Mesh>()
+//     let mutable i = 1
+//     for e in meshes.Entities do
+//         if has<IBody> e then
+//             e |> set (sprintf "body_%d:" i) |> ignore
             
-        if has<IPoints> e then
-            e |> set (sprintf "body_%d: %d/ %d" i ((get<Octree<Entity>> e).GetInternalCount()) ((get<Octree<Entity>> e).GetCount())) |> ignore
+//         if has<IPoints> e then
+//             e |> set (sprintf "body_%d: %d/ %d" i ((get<Octree<Entity>> e).GetInternalCount()) ((get<Octree<Entity>> e).GetCount())) |> ignore
             
-        i <- i + 1        
+//         i <- i + 1        
 
-    // color the anodes some color
-    for a in anodes_meshes do
-        recolor<Phi> (fun _ -> 0.3) (getId a)
+//     // // color the anodes some color
+//     // for i in 0..anodes_meshes.Length-1 do
+//     //     recolor<Phi> (fun _ -> 0.3) (singleton $"anode_{i}")
         
-    // color the cathodes some other color
-    for c in cathodes_meshes do
-        recolor<Phi> (fun _ -> 0.7) (getId c)
-)
+//     // // color the cathodes some other color
+//     // for i in 0..cathodes_meshes.Length-1 do
+//     //     recolor<Phi> (fun _ -> 0.7) (singleton $"cathode_{i}")
+// )
 
 let mutable header = true
 
@@ -481,9 +491,9 @@ system OnUpdate [] (fun _ ->
             |> add<UpdateColors>
             |> recolor<Phi> (fun p -> float p.phi)
 
-            // singleton "jet"
-            // |> add<UpdateColors>
-            // |> ignore
+            singleton "jet"
+            |> add<UpdateColors>
+            |> ignore
 
             update_count <- update_count + 1
             update_bool <- true

@@ -114,7 +114,7 @@ module Visualization =
     
     let [<Literal>] ss = "../../../resources/shaders/"
 
-    let opengl_load q = 
+    let opengl_load (q:Entities) = 
         let wnd = SE_Window.Shared
         wnd.Camera.Speed <- 1.f
         wnd.CursorState <- CursorState.Grabbed
@@ -142,7 +142,7 @@ module Visualization =
         printfn "resouces initialization load"
 
 
-    let keybinds q =
+    let keybinds (q:Entities) =
         let wnd = SE_Window.Shared
 
         if wnd.Pressed Keys.Escape then
@@ -165,18 +165,18 @@ module Visualization =
         wnd.KeysCache()
         
 
-    let render_ui q =
+    let render_ui (q:Entities) =
         let wnd = SE_Window.Shared
         wnd.Update (fun _ -> GL.Clear(ClearBufferMask.ColorBufferBit ||| ClearBufferMask.DepthBufferBit))
         SE_UI.Shared.OnRenderFrame(SE_Window.Shared)
         
 
-    let swap_buffers q =
+    let swap_buffers (q:Entities) =
         let wnd = SE_Window.Shared
         wnd.Update (wnd.Context.SwapBuffers)        
         
 
-    let release_resources q =
+    let release_resources (q:Entities) =
         for vb in Components.get<VertexBuffer>().Entries do
             VertexBuffer.delete vb        
         
@@ -193,7 +193,7 @@ module Visualization =
             pair.Value.Dispose()
 
 
-    let redraw_bodies q =
+    let redraw_bodies (q:Entities) =
         let mesh = Components.get<Mesh>()
         let vbuf = Components.get<VertexBuffer>()
         let enabled = Components.get<Enable>()    
@@ -204,7 +204,7 @@ module Visualization =
                 e |> Entity.remove<UpdateColors> |> ignore        
                 
 
-    let redraw_points q =
+    let redraw_points (q:Entities) =
         let mesh = Components.get<Mesh>()
         let vbuf = Components.get<VertexBuffer>()
         let enabled = Components.get<Enable>()    
@@ -215,14 +215,14 @@ module Visualization =
                 e |> Entity.remove<UpdateColors> |> ignore        
 
     
-    // let redraw_textures (q:Entities) =
-    //     let t = Components.get<Texture>()
-    //     let shader = Shaders.get("t_shader")
+    let redraw_textures (q:Entities) =
+        let t = Components.get<Texture>()
+        let shader = Shaders.get("t_shader")
 
-    //     for e in q do
-    //         if Entity.has<UpdateColors> e then
-    //             Texture.update t[e] (fun c -> (get<Colorbar> e).Draw c)
-    //             e |> Entity.remove<UpdateColors> |> ignore        
+        for e in q do
+            if Entity.has<UpdateColors> e then
+                colorbars[get<Colormap> e].Update t[e]
+                e |> Entity.remove<UpdateColors> |> ignore        
         
     
     let render_textures (q:Entities) =
